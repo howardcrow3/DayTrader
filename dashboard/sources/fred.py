@@ -1,0 +1,65 @@
+"""Economic series from FRED's public CSV download (no API key needed)."""
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import io
+
+import httpx
+
+CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+
+
+def parse_csv(text: str) -> list[tuple[str, float]]:
+    """Parse fredgraph.csv into [(YYYY-MM-DD, value)], skipping missing ('.') values."""
+    rows = list(csv.reader(io.StringIO(text)))
+    if not rows:
+        return []
+    out = []
+    for row in rows[1:]:  # header is DATE or observation_date, then the series id
+        if len(row) < 2 or row[1] in ("", "."):
+            continue
+        try:
+            out.append((row[0], float(row[1])))
+        except ValueError:
+            continue
+    return out
+
+
+def transform(obs: list[tuple[str, float]], kind: str, scale: float = 1.0) -> list[tuple[str, float]]:
+    if kind == "yoy":
+        return [(d, (v / obs[i - 12][1] - 1) * 100) for i, (d, v) in enumerate(obs) if i >= 12 and obs[i - 12][1]]
+    if kind == "change":
+        return [(d, (v - obs[i - 1][1]) * scale) for i, (d, v) in enumerate(obs) if i >= 1]
+    return [(d, v * scale) for d, v in obs]
+
+
+def summarize(item: dict, obs: list[tuple[str, float]]) -> dict:
+    """Build the card for one macro indicator."""
+    series = transform(obs, item.get("transform", "level"), item.get("scale", 1.0))
+    latest = series[-1] if series else None
+    prior = series[-2] if len(series) > 1 else None
+    year_ago = None
+    if latest:
+        target = dt.date.fromisoformat(latest[0]) - dt.timedelta(days=365)
+        for d, v in reversed(series):
+            if dt.date.fromisoformat(d) <= target + dt.timedelta(days=3):
+                year_ago = (d, v)
+                break
+    return {
+        "label": item["label"],
+        "fred": item["fred"],
+        "unit": item.get("unit", ""),
+        "decimals": item.get("decimals", 1),
+        "note": item.get("note", ""),
+        "latest": latest,
+        "prior": prior,
+        "year_ago": year_ago,
+        "series": series,
+    }
+
+
+async def fetch_series(client: httpx.AsyncClient, series_id: str, start: str) -> list[tuple[str, float]]:
+    resp = await client.get(CSV_URL, params={"id": series_id, "cosd": start})
+    resp.raise_for_status()
+    return parse_csv(resp.text)

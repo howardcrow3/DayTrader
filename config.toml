@@ -1,0 +1,299 @@
+# Dashboard configuration. Edit freely; restart the server to apply.
+# API keys never go here: put them in .env (see .env.example).
+
+[server]
+port = 8050
+database = "data/dashboard.db"
+
+[refresh]
+# Seconds between refreshes.
+quotes_market_hours = 60      # US extended hours, weekdays 4:00-20:00 ET
+quotes_off_hours = 900
+news = 300
+macro = 21600                 # FRED data changes at most daily
+calendar = 43200
+
+[quotes]
+# "yahoo" (no key, unofficial, covers indices/futures/crypto) or
+# "alpaca" (needs ALPACA_KEY_ID/ALPACA_SECRET_KEY; real-time IEX, stocks/ETFs only).
+# The market strip always uses Yahoo because Alpaca has no indices or futures.
+watchlist_provider = "yahoo"
+watchlist = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "JPM", "XOM", "BRK-B"]
+
+# Market strip. `fred` is an end-of-day fallback used when Yahoo is unavailable.
+[[markets]]
+label = "S&P 500"
+symbol = "^GSPC"
+fred = "SP500"
+
+[[markets]]
+label = "S&P futures"
+symbol = "ES=F"
+
+[[markets]]
+label = "Nasdaq"
+symbol = "^IXIC"
+fred = "NASDAQCOM"
+
+[[markets]]
+label = "Dow"
+symbol = "^DJI"
+fred = "DJIA"
+
+[[markets]]
+label = "Russell 2000"
+symbol = "^RUT"
+
+[[markets]]
+label = "VIX"
+symbol = "^VIX"
+fred = "VIXCLS"
+
+[[markets]]
+label = "10Y yield"
+symbol = "^TNX"
+fred = "DGS10"
+unit = "%"
+
+[[markets]]
+label = "2Y yield"
+symbol = "2YY=F"
+fred = "DGS2"
+unit = "%"
+
+[[markets]]
+label = "Dollar index"
+symbol = "DX-Y.NYB"
+
+[[markets]]
+label = "WTI crude"
+symbol = "CL=F"
+fred = "DCOILWTICO"
+
+[[markets]]
+label = "Gold"
+symbol = "GC=F"
+
+[[markets]]
+label = "Bitcoin"
+symbol = "BTC-USD"
+fred = "CBBTCUSD"
+
+# Sector ETFs (SPDR Select Sector funds), shown as a heat grid.
+[sectors]
+items = [
+  { label = "Technology", symbol = "XLK" },
+  { label = "Communication", symbol = "XLC" },
+  { label = "Consumer disc.", symbol = "XLY" },
+  { label = "Financials", symbol = "XLF" },
+  { label = "Health care", symbol = "XLV" },
+  { label = "Industrials", symbol = "XLI" },
+  { label = "Energy", symbol = "XLE" },
+  { label = "Materials", symbol = "XLB" },
+  { label = "Consumer staples", symbol = "XLP" },
+  { label = "Utilities", symbol = "XLU" },
+  { label = "Real estate", symbol = "XLRE" },
+]
+
+# Stocks in the news: Yahoo trending tickers plus ticker mentions in headlines.
+# The set rotates by itself every news refresh.
+[trending]
+count = 10
+# Fetch per-stock Yahoo headlines for this many of the top names.
+headlines_for_top = 6
+
+# Live video news. `youtube` is a channel handle; the server looks up whatever
+# that channel is streaming live right now. Channels that are not live show a link instead.
+# CNN has no free embeddable live stream; its entry opens cnn.com in a new tab.
+[[live]]
+name = "Bloomberg TV"
+youtube = "@markets"
+
+[[live]]
+name = "Yahoo Finance"
+youtube = "@YahooFinance"
+
+[[live]]
+name = "CNBC"
+youtube = "@CNBCtelevision"
+
+[[live]]
+name = "ABC News Live"
+youtube = "@ABCNews"
+
+[[live]]
+name = "CBS News 24/7"
+youtube = "@CBSNews"
+
+[[live]]
+name = "NBC News NOW"
+youtube = "@NBCNews"
+
+[[live]]
+name = "LiveNOW from FOX"
+youtube = "@LiveNOWFOX"
+
+[[live]]
+name = "Sky News"
+youtube = "@SkyNews"
+
+[[live]]
+name = "DW News"
+youtube = "@dwnews"
+
+[[live]]
+name = "CNN"
+url = "https://www.cnn.com/videos"
+
+# Macro panel, from FRED (https://fred.stlouisfed.org/series/<id>).
+# transform: "level" (as published), "yoy" (% change vs 12 observations earlier),
+#            "change" (difference from the prior observation).
+[[macro]]
+label = "CPI inflation"
+fred = "CPIAUCSL"
+transform = "yoy"
+unit = "%"
+note = "Year over year, all items"
+
+[[macro]]
+label = "Core CPI"
+fred = "CPILFESL"
+transform = "yoy"
+unit = "%"
+note = "Year over year, ex food and energy"
+
+[[macro]]
+label = "Core PCE"
+fred = "PCEPILFE"
+transform = "yoy"
+unit = "%"
+note = "Year over year, the Fed's target gauge"
+
+[[macro]]
+label = "Unemployment rate"
+fred = "UNRATE"
+transform = "level"
+unit = "%"
+
+[[macro]]
+label = "Payrolls"
+fred = "PAYEMS"
+transform = "change"
+unit = "k"
+decimals = 0
+note = "Monthly change in nonfarm jobs"
+
+[[macro]]
+label = "Initial jobless claims"
+fred = "ICSA"
+transform = "level"
+unit = "k"
+scale = 0.001
+decimals = 0
+note = "Weekly"
+
+[[macro]]
+label = "Real GDP growth"
+fred = "A191RL1Q225SBEA"
+transform = "level"
+unit = "%"
+note = "Quarterly, annualized"
+
+[[macro]]
+label = "Fed funds target (upper)"
+fred = "DFEDTARU"
+transform = "level"
+unit = "%"
+decimals = 2
+
+[[macro]]
+label = "10Y minus 2Y"
+fred = "T10Y2Y"
+transform = "level"
+unit = "pt"
+decimals = 2
+note = "Yield curve; below zero = inverted"
+
+[[macro]]
+label = "30Y mortgage rate"
+fred = "MORTGAGE30US"
+transform = "level"
+unit = "%"
+decimals = 2
+
+[[macro]]
+label = "Consumer sentiment"
+fred = "UMCSENT"
+transform = "level"
+note = "University of Michigan"
+
+[[macro]]
+label = "Retail sales"
+fred = "RSAFS"
+transform = "yoy"
+unit = "%"
+note = "Year over year"
+
+[news]
+max_items = 300
+keep_days = 7
+
+[[news.feeds]]
+name = "Federal Reserve"
+url = "https://www.federalreserve.gov/feeds/press_all.xml"
+
+[[news.feeds]]
+name = "BLS"
+url = "https://www.bls.gov/feed/bls_latest.xml"
+
+[[news.feeds]]
+name = "CNBC Markets"
+url = "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258"
+
+[[news.feeds]]
+name = "CNBC Top News"
+url = "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114"
+
+[[news.feeds]]
+name = "WSJ Markets"
+url = "https://feeds.a.dj.com/rss/RSSMarketsMain.xml"
+
+[[news.feeds]]
+name = "MarketWatch"
+url = "https://feeds.content.dowjones.io/public/rss/mw_topstories"
+
+[[news.feeds]]
+name = "Yahoo Finance"
+url = "https://finance.yahoo.com/news/rssindex"
+
+# Topic tags: a headline gets a tag when it contains any of the words (case-insensitive).
+[news.topics]
+"Fed & rates" = ["fed ", "federal reserve", "fomc", "powell", "rate cut", "rate hike", "interest rate", "treasury", "yield", "bond"]
+"Inflation" = ["inflation", "cpi", "pce", "prices", "ppi", "tariff"]
+"Jobs" = ["jobs", "payroll", "unemployment", "jobless", "labor", "hiring", "layoff"]
+"Growth" = ["gdp", "recession", "retail sales", "consumer", "manufacturing", "ism", "housing"]
+"Earnings" = ["earnings", "revenue", "guidance", "quarterly results", "profit", "eps"]
+"Energy" = ["oil", "opec", "crude", "natural gas", "energy"]
+"Crypto" = ["bitcoin", "crypto", "ethereum", "stablecoin"]
+
+[calendar]
+# iCalendar feeds of official release schedules.
+ics_feeds = [
+  { name = "BLS", url = "https://www.bls.gov/schedule/news_release/bls.ics" },
+]
+# Only BLS releases whose title contains one of these are shown (empty list = all).
+keywords = ["Employment Situation", "Consumer Price Index", "Producer Price Index", "Job Openings", "Employment Cost", "Real Earnings", "Unemployment Insurance", "Import and Export Price"]
+
+# FOMC meetings (https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm,
+# updated 2026-12-09). The decision comes on the second day. sep = Summary of Economic Projections.
+fomc = [
+  { start = "2026-12-08", end = "2026-12-09", sep = true },
+  { start = "2027-01-26", end = "2027-01-27", sep = false },
+  { start = "2027-03-16", end = "2027-03-17", sep = true },
+  { start = "2027-04-27", end = "2027-04-28", sep = false },
+  { start = "2027-06-08", end = "2027-06-09", sep = true },
+  { start = "2027-07-27", end = "2027-07-28", sep = false },
+  { start = "2027-09-14", end = "2027-09-15", sep = true },
+  { start = "2027-10-26", end = "2027-10-27", sep = false },
+  { start = "2027-11-16", end = "2027-11-17", sep = true },
+]

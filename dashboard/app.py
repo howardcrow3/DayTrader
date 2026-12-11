@@ -1,0 +1,141 @@
+"""FastAPI server: JSON API plus the static dashboard page."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import os
+import time
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import net
+from .config import database_path, load_config, load_env
+from .db import Store
+from .refresh import Refresher, market_session
+from .sources import yahoo
+
+STATIC = Path(__file__).parent / "static"
+log = logging.getLogger("dashboard")
+
+
+def create_app(cfg: dict | None = None, store: Store | None = None, background: bool = True) -> FastAPI:
+    load_env()
+    cfg = cfg or load_config()
+    store = store or Store(database_path(cfg))
+    refresher = Refresher(cfg, store)
+    chart_cache: dict[tuple[str, str], tuple[float, dict]] = {}
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        task = asyncio.create_task(refresher.run_forever()) if background else None
+        yield
+        if task:
+            task.cancel()
+
+    app = FastAPI(title="Daytrader dashboard", lifespan=lifespan)
+    app.state.store = store
+    app.state.refresher = refresher
+
+    def with_fallback(quotes: dict, symbol: str) -> dict | None:
+        q = quotes.get(symbol)
+        if q and not q.get("stale"):
+            return q
+        fb = store.get("market_fallback", {}).get(symbol)
+        return fb or q
+
+    @app.get("/api/overview")
+    def overview():
+        """Everything the main page needs in one call."""
+        quotes = store.get("quotes", {})
+        markets = [{**m, "quote": with_fallback(quotes, m["symbol"])} for m in cfg["markets"]]
+        sectors = [{**s, "quote": quotes.get(s["symbol"])} for s in cfg.get("sectors", {}).get("items", [])]
+        watch = [{"symbol": s, "quote": quotes.get(s)} for s in cfg["quotes"].get("watchlist", [])]
+        trend = [{**t, "quote": quotes.get(t["symbol"])} for t in store.get("trending", [])]
+        macro = [{**m, "series": m["series"][-60:] if m.get("series") else []} for m in store.get("macro", [])]
+        # Daily series would show only ~2 months in 60 points: send the last 3 years of daily data instead.
+        for m, full in zip(macro, store.get("macro", [])):
+            if full.get("series") and len(full["series"]) > 400:
+                m["series"] = full["series"][-756:]
+        return {
+            "now": time.time(),
+            "session": market_session(),
+            "markets": markets,
+            "sectors": sectors,
+            "watchlist": watch,
+            "trending": trend,
+            "macro": macro,
+            "calendar": store.get("calendar", []),
+            "status": store.get("status", {}),
+            "live_channels": [c["name"] for c in cfg.get("live", [])],
+            "topics": list(cfg["news"].get("topics", {}).keys()),
+            "sources": [f["name"] for f in cfg["news"].get("feeds", [])],
+        }
+
+    @app.get("/api/news")
+    def get_news(topic: str | None = None, source: str | None = None, symbol: str | None = None, limit: int = 100):
+        items = store.list_news(limit=1000 if symbol else limit, topic=topic, source=source)
+        if symbol:
+            items = [i for i in items if symbol in i["tickers"]][:limit]
+        return items
+
+    @app.get("/api/chart/{symbol}")
+    async def chart(symbol: str, range: str = Query("1d", pattern="^(1d|5d|1mo|6mo|1y|5y|max)$")):
+        key = (symbol, range)
+        hit = chart_cache.get(key)
+        ttl = 60 if range in ("1d", "5d") else 3600
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+        try:
+            async with net.client() as c:
+                data = await yahoo.fetch_chart(c, symbol, range)
+        except Exception as e:  # noqa: BLE001
+            if hit:
+                return {**hit[1], "stale": True}
+            raise HTTPException(502, f"chart unavailable: {e}") from e
+        chart_cache[key] = (time.time(), data)
+        return data
+
+    @app.get("/api/macro/{series_id}")
+    def macro_detail(series_id: str):
+        card = next((m for m in store.get("macro", []) if m["fred"] == series_id), None)
+        if not card:
+            raise HTTPException(404, "unknown series")
+        return card
+
+    @app.get("/api/live/{name}")
+    async def live_stream(name: str):
+        try:
+            return await refresher.live_stream(name)
+        except KeyError as e:
+            raise HTTPException(404, "unknown channel") from e
+
+    @app.post("/api/refresh")
+    async def refresh_now():
+        await refresher.run_once()
+        return store.get("status", {})
+
+    @app.get("/")
+    def index():
+        return FileResponse(STATIC / "index.html")
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    return app
+
+
+def main():
+    import uvicorn
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    load_env()
+    cfg = load_config()
+    port = int(os.environ.get("PORT", cfg["server"].get("port", 8050)))
+    host = os.environ.get("HOST", "127.0.0.1")
+    uvicorn.run(create_app(cfg), host=host, port=port)
+
+
+if __name__ == "__main__":
+    main()

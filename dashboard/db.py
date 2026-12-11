@@ -1,0 +1,90 @@
+"""SQLite cache: a key/value table for snapshots and a table for news items."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS cache (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS news (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    title TEXT NOT NULL,
+    link TEXT,
+    summary TEXT,
+    published REAL NOT NULL,
+    topics TEXT NOT NULL DEFAULT '[]',
+    tickers TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS news_published ON news(published DESC);
+"""
+
+
+class Store:
+    def __init__(self, path: Path | str):
+        self.conn = sqlite3.connect(str(path), check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(SCHEMA)
+
+    # key/value -----------------------------------------------------------
+    def put(self, key: str, value) -> None:
+        self.conn.execute(
+            "INSERT INTO cache(key, value, updated_at) VALUES(?,?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+            (key, json.dumps(value), time.time()),
+        )
+        self.conn.commit()
+
+    def get(self, key: str, default=None):
+        row = self.conn.execute("SELECT value FROM cache WHERE key=?", (key,)).fetchone()
+        return json.loads(row["value"]) if row else default
+
+    def updated_at(self, key: str) -> float | None:
+        row = self.conn.execute("SELECT updated_at FROM cache WHERE key=?", (key,)).fetchone()
+        return row["updated_at"] if row else None
+
+    # news ----------------------------------------------------------------
+    def add_news(self, items: list[dict]) -> int:
+        """Insert new items; returns how many were new."""
+        before = self.conn.total_changes
+        self.conn.executemany(
+            "INSERT OR IGNORE INTO news(id, source, title, link, summary, published, topics, tickers) "
+            "VALUES(:id, :source, :title, :link, :summary, :published, :topics, :tickers)",
+            [
+                {**i, "topics": json.dumps(i.get("topics", [])), "tickers": json.dumps(i.get("tickers", []))}
+                for i in items
+            ],
+        )
+        self.conn.commit()
+        return self.conn.total_changes - before
+
+    def prune_news(self, keep_days: float, max_items: int) -> None:
+        cutoff = time.time() - keep_days * 86400
+        self.conn.execute("DELETE FROM news WHERE published < ?", (cutoff,))
+        self.conn.execute(
+            "DELETE FROM news WHERE id NOT IN (SELECT id FROM news ORDER BY published DESC LIMIT ?)",
+            (max_items,),
+        )
+        self.conn.commit()
+
+    def list_news(self, limit: int = 200, topic: str | None = None, source: str | None = None) -> list[dict]:
+        rows = self.conn.execute("SELECT * FROM news ORDER BY published DESC").fetchall()
+        out = []
+        for r in rows:
+            item = dict(r)
+            item["topics"] = json.loads(item["topics"])
+            item["tickers"] = json.loads(item["tickers"])
+            if topic and topic not in item["topics"]:
+                continue
+            if source and item["source"] != source:
+                continue
+            out.append(item)
+            if len(out) >= limit:
+                break
+        return out
