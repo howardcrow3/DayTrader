@@ -1,0 +1,324 @@
+"""Groups news articles into stories and summarizes each story.
+
+Grouping runs locally with TF-IDF similarity plus shared names and tickers:
+no service, no download. Summaries use Claude when an Anthropic credential is
+available; otherwise a story shows its most representative headline.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import math
+import re
+import time
+from collections import Counter, defaultdict
+
+log = logging.getLogger("dashboard.stories")
+
+STOP = set("""a an the and or but if of to in on at by for with from as is are was were be been being it its
+this that these those than then so such into over under after before about against between through during
+up down out off again more most less least very can could will would shall should may might must do does
+did done has have had having not no nor only own same too just also new says say said say s t inc corp co
+ltd plc company companies stock stocks shares share market markets report reports today week year years
+amid what why how who when where which while us u.s""".split())
+WORD = re.compile(r"[A-Za-z][A-Za-z0-9'&.-]*")
+NAME = re.compile(r"\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\b")
+LEAD_WORDS = {"The", "A", "An", "Why", "How", "What", "Here", "This", "Stocks", "Stock", "Shares", "Markets",
+              "Market", "Watch", "Live", "Breaking", "Update", "Exclusive", "Analysis", "Opinion"}
+
+# A small built-in map so common company names count as their tickers.
+# Extend it in config.toml under [stories.companies].
+COMPANIES = {
+    "nvidia": "NVDA", "apple": "AAPL", "microsoft": "MSFT", "amazon": "AMZN", "alphabet": "GOOGL",
+    "google": "GOOGL", "meta": "META", "facebook": "META", "tesla": "TSLA", "broadcom": "AVGO",
+    "oracle": "ORCL", "netflix": "NFLX", "amd": "AMD", "intel": "INTC", "micron": "MU", "qualcomm": "QCOM",
+    "tsmc": "TSM", "taiwan semiconductor": "TSM", "palantir": "PLTR", "salesforce": "CRM", "adobe": "ADBE",
+    "berkshire": "BRK-B", "jpmorgan": "JPM", "goldman": "GS", "morgan stanley": "MS", "bank of america": "BAC",
+    "wells fargo": "WFC", "citigroup": "C", "exxon": "XOM", "chevron": "CVX", "walmart": "WMT", "costco": "COST",
+    "target": "TGT", "home depot": "HD", "boeing": "BA", "lockheed": "LMT", "pfizer": "PFE", "eli lilly": "LLY",
+    "lilly": "LLY", "novo nordisk": "NVO", "unitedhealth": "UNH", "johnson & johnson": "JNJ", "disney": "DIS",
+    "nike": "NKE", "starbucks": "SBUX", "mcdonald's": "MCD", "coca-cola": "KO", "pepsico": "PEP",
+    "visa": "V", "mastercard": "MA", "paypal": "PYPL", "coinbase": "COIN", "uber": "UBER", "lululemon": "LULU",
+    "openai": None, "anthropic": None,
+}
+
+# Topics that many headlines name in different words.
+ALIASES = {
+    "federal reserve": "the fed", "fed": "the fed", "fomc": "the fed", "powell": "the fed",
+    "opec": "opec", "opec+": "opec", "treasury yields": "yields", "jobless claims": "jobless claims",
+    "nonfarm payrolls": "jobs report", "jobs report": "jobs report", "payrolls": "jobs report",
+    "consumer price index": "cpi", "cpi": "cpi", "inflation": "inflation", "tariff": "tariffs", "tariffs": "tariffs",
+    "bitcoin": "bitcoin", "crypto": "bitcoin",
+}
+
+
+def tokens(text: str) -> list[str]:
+    out = []
+    for w in WORD.findall(text.lower()):
+        w = w.strip(".'-")
+        if len(w) < 3 or w in STOP or w.isdigit():
+            continue
+        if w.endswith("s") and len(w) > 4 and not w.endswith("ss"):
+            w = w[:-1]
+        out.append(w)
+    return out
+
+
+def entities(title: str, summary: str, tickers: list[str], companies: dict) -> set[str]:
+    """Names and tickers an article is about: used to keep unrelated stories apart."""
+    ents = {f"${t}" for t in tickers}
+    low = f" {title.lower()} {summary.lower()} "
+    for name, tic in companies.items():
+        if re.search(rf"\b{re.escape(name)}\b", low):
+            ents.add(f"${tic}" if tic else f"#{name}")
+    for name, key in ALIASES.items():
+        if re.search(rf"(?<![a-z]){re.escape(name)}(?![a-z])", low):
+            ents.add(f"#{key}")
+    for m in NAME.findall(title):
+        if m.split()[0] in LEAD_WORDS:
+            m = " ".join(m.split()[1:])
+        if m and m.lower() not in STOP and len(m) > 3:
+            ents.add(m.lower())
+    return ents
+
+
+def _tfidf(docs: list[list[str]]) -> list[dict[str, float]]:
+    df = Counter(t for d in docs for t in set(d))
+    n = len(docs)
+    vecs = []
+    for d in docs:
+        tf = Counter(d)
+        v = {t: (1 + math.log(c)) * math.log((n + 1) / (df[t] + 0.5)) for t, c in tf.items()}
+        norm = math.sqrt(sum(x * x for x in v.values())) or 1.0
+        vecs.append({t: x / norm for t, x in v.items()})
+    return vecs
+
+
+def _cos(a: dict, b: dict) -> float:
+    if len(a) > len(b):
+        a, b = b, a
+    return sum(x * b.get(t, 0.0) for t, x in a.items())
+
+
+def _overlap(ents: set[str], story_ents) -> float:
+    """Bonus for shared tickers/topics (strong) and shared names (weaker), capped."""
+    shared = ents & set(story_ents)
+    strong = sum(1 for e in shared if e[0] in "$#")
+    return min(0.15 * strong + 0.08 * (len(shared) - strong), 0.3)
+
+
+def group(articles: list[dict], companies: dict | None = None, threshold: float = 0.18,
+          strong: float = 0.5, window_h: float = 48) -> list[dict]:
+    """Single-pass clustering in time order.
+
+    An article joins the best-matching existing story when word similarity plus
+    a bonus for shared tickers, topics and names reaches `threshold`, and the
+    words alone are not unrelated (similarity > 0.02), or when words alone reach
+    `strong`. Returns stories, each {"id", "articles": [...], "entities": Counter}.
+    """
+    companies = {**COMPANIES, **(companies or {})}
+    arts = sorted(articles, key=lambda a: a["published"])
+    docs = [tokens(f"{a['title']} {a['title']} {a.get('summary', '')}") for a in arts]
+    vecs = _tfidf(docs)
+    stories: list[dict] = []
+    for a, v in zip(arts, vecs):
+        ents = entities(a["title"], a.get("summary", ""), a.get("tickers", []), companies)
+        a["_entities"] = sorted(ents)
+        best, best_sim = None, 0.0
+        for s in stories:
+            if a["published"] - s["last"] > window_h * 3600:
+                continue
+            cos = _cos(v, s["centroid"])
+            sim = cos + _overlap(ents, s["entities"])
+            if (cos >= strong or (sim >= threshold and cos > 0.02)) and sim > best_sim:
+                best, best_sim = s, sim
+        if best is None:
+            best = {"id": a["id"], "articles": [], "centroid": {}, "entities": Counter(), "last": a["published"]}
+            stories.append(best)
+        best["articles"].append(a)
+        best["last"] = max(best["last"], a["published"])
+        best["entities"].update(ents)
+        n = len(best["articles"])
+        c = best["centroid"]
+        for t in set(c) | set(v):
+            c[t] = c.get(t, 0.0) * (n - 1) / n + v.get(t, 0.0) / n
+    return stories
+
+
+def representative(story: dict) -> dict:
+    """The article whose words best match the rest of the story."""
+    arts = story["articles"]
+    if len(arts) <= 2:
+        return arts[0]
+    vecs = _tfidf([tokens(a["title"]) for a in arts])
+    scores = [sum(_cos(v, w) for w in vecs) for v in vecs]
+    return arts[max(range(len(arts)), key=scores.__getitem__)]
+
+
+def score(story: dict, now: float, boost_tickers: set[str], half_life_h: float = 6.0) -> float:
+    outlets = len({a["source"] for a in story["articles"]})
+    age_h = max(0.0, (now - story["last"]) / 3600)
+    s = (outlets + 0.25 * len(story["articles"])) * 0.5 ** (age_h / half_life_h)
+    if boost_tickers & set(story_tickers(story)):
+        s *= 1.5
+    return s
+
+
+def story_tickers(story: dict, limit: int = 6) -> list[str]:
+    counts = Counter()
+    for a in story["articles"]:
+        counts.update(a.get("tickers", []))
+    for e, n in story["entities"].items():
+        if e.startswith("$"):
+            counts[e[1:]] += n
+    return [t for t, _ in counts.most_common(limit)]
+
+
+def membership_key(story: dict) -> str:
+    return hashlib.sha1(",".join(sorted(a["id"] for a in story["articles"])).encode()).hexdigest()[:16]
+
+
+def to_card(story: dict, now: float, boost: set[str], summary: dict | None) -> dict:
+    rep = representative(story)
+    arts = sorted(story["articles"], key=lambda a: a["published"])
+    topics = Counter(t for a in arts for t in a.get("topics", []))
+    card = {
+        "id": story["id"],
+        "title": rep["title"],
+        "summary": rep.get("summary") or "",
+        "why": [],
+        "tone": None,
+        "summarized": False,
+        "tickers": story_tickers(story),
+        "topics": [t for t, _ in topics.most_common(3)],
+        "outlets": sorted({a["source"] for a in arts}),
+        "count": len(arts),
+        "first": arts[0]["published"],
+        "last": arts[-1]["published"],
+        "score": round(score(story, now, boost), 4),
+        "articles": [
+            {k: a.get(k) for k in ("id", "source", "title", "link", "summary", "published")} for a in reversed(arts)
+        ],
+    }
+    if summary:
+        card.update({k: summary[k] for k in ("title", "summary", "why", "tone") if summary.get(k)})
+        if summary.get("tickers"):
+            card["tickers"] = list(dict.fromkeys(summary["tickers"] + card["tickers"]))[:6]
+        card["summarized"] = True
+    return card
+
+
+# --- Claude summaries -----------------------------------------------------------
+
+SUMMARY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string", "description": "Neutral headline for the whole story, at most 12 words"},
+        "summary": {"type": "string", "description": "2 to 3 plain sentences: what happened, with numbers from the sources"},
+        "why": {"type": "array", "items": {"type": "string"}, "description": "Up to 3 short bullets on why it matters for markets"},
+        "tickers": {"type": "array", "items": {"type": "string"}, "description": "US tickers directly involved, most relevant first"},
+        "tone": {"type": "string", "enum": ["positive", "negative", "mixed", "neutral"], "description": "For the stocks or market involved"},
+    },
+    "required": ["title", "summary", "why", "tickers", "tone"],
+    "additionalProperties": False,
+}
+
+SYSTEM = (
+    "You write short, factual summaries of financial news stories for a trader's dashboard. "
+    "You get several headlines and snippets from different outlets about one story. "
+    "Use only facts stated in them; never add numbers or claims they do not contain. "
+    "If the outlets disagree, say so briefly. Plain words, no hype, no advice."
+)
+
+
+def build_prompt(story_card: dict) -> str:
+    lines = []
+    for a in story_card["articles"][:20]:
+        when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(a["published"]))
+        lines.append(f"- [{a['source']}, {when}] {a['title']}" + (f" — {a['summary'][:300]}" if a.get("summary") else ""))
+    return "Articles about one story:\n" + "\n".join(lines)
+
+
+class Summarizer:
+    def __init__(self, model: str, effort: str = "low"):
+        self.model = model
+        self.effort = effort
+        self._client = None
+
+    def available(self) -> bool:
+        try:
+            import anthropic  # noqa: F401
+        except ImportError:
+            return False
+        if self._client is None:
+            try:
+                import anthropic
+                self._client = anthropic.AsyncAnthropic()
+            except Exception as e:  # noqa: BLE001 - no credentials
+                log.info("Summaries off: %s", e)
+                self._client = False
+        return bool(self._client)
+
+    async def summarize(self, card: dict) -> dict | None:
+        if not self.available():
+            return None
+        import anthropic
+
+        try:
+            resp = await self._create(card)
+        except (TypeError, anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
+            log.info("Summaries off (no usable Anthropic credential): %s", str(e)[:120])
+            self._client = False
+            return None
+        if resp.stop_reason != "end_turn":
+            log.info("summary for %s stopped: %s", card["id"], resp.stop_reason)
+            return None
+        text = next((b.text for b in resp.content if b.type == "text"), "")
+        return json.loads(text)
+
+    async def _create(self, card: dict):
+        return await self._client.messages.create(
+            model=self.model,
+            max_tokens=2000,
+            system=SYSTEM,
+            output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": SUMMARY_SCHEMA}},
+            messages=[{"role": "user", "content": build_prompt(card)}],
+        )
+
+
+async def build(store, cfg: dict, summarizer: Summarizer | None, now: float | None = None) -> list[dict]:
+    """Group stored news into story cards, summarizing new or grown stories."""
+    now = now or time.time()
+    scfg = cfg.get("stories", {})
+    items = [a for a in store.list_news(limit=2000) if now - a["published"] <= scfg.get("window_hours", 48) * 3600]
+    stories = group(items, scfg.get("companies"), scfg.get("threshold", 0.18), scfg.get("strong", 0.5))
+    boost = set(cfg["quotes"].get("watchlist", [])) | {t["symbol"] for t in store.get("trending", [])}
+    cache: dict = store.get("summaries", {})
+    cards = []
+    for s in stories:
+        prev = cache.get(s["id"])
+        cards.append((s, prev["data"] if prev else None))
+    cards.sort(key=lambda x: -score(x[0], now, boost))
+
+    budget = scfg.get("max_summaries_per_run", 8)
+    min_outlets = scfg.get("summarize_min_outlets", 2)
+    out = []
+    for s, summ in cards[: scfg.get("max_stories", 60)]:
+        card = to_card(s, now, boost, summ)
+        key = membership_key(s)
+        stale = not summ or cache.get(s["id"], {}).get("key") != key
+        if summarizer and stale and budget > 0 and len(card["outlets"]) >= min_outlets:
+            try:
+                fresh = await summarizer.summarize(card)
+            except Exception as e:  # noqa: BLE001 - keep the old summary
+                log.warning("summary failed for %s: %s", s["id"], e)
+                fresh = None
+            budget -= 1
+            if fresh:
+                cache[s["id"]] = {"key": key, "data": fresh, "at": now}
+                card = to_card(s, now, boost, fresh)
+        out.append(card)
+    keep = {c["id"] for c in out}
+    store.put("summaries", {k: v for k, v in cache.items() if k in keep})
+    return out

@@ -19,7 +19,7 @@ def unfold(text: str) -> list[str]:
 
 
 def _unescape(v: str) -> str:
-    return v.replace("\\,", ",").replace("\;", ";").replace("\\n", " ").replace("\\\\", "\\").strip()
+    return v.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ").replace("\\\\", "\\").strip()
 
 
 def parse_dt(value: str, params: str) -> tuple[str, str | None]:

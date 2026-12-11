@@ -104,10 +104,11 @@ headlines_for_top = 6
 
 # Live video news. `youtube` is a channel handle; the server looks up whatever
 # that channel is streaming live right now. Channels that are not live show a link instead.
-# CNN has no free embeddable live stream; its entry opens cnn.com in a new tab.
+# The first channel, or the one with default = true, plays when the page opens.
 [[live]]
 name = "Bloomberg TV"
 youtube = "@markets"
+default = true
 
 [[live]]
 name = "Yahoo Finance"
@@ -142,8 +143,16 @@ name = "DW News"
 youtube = "@dwnews"
 
 [[live]]
-name = "CNN"
-url = "https://www.cnn.com/videos"
+name = "Al Jazeera English"
+youtube = "@aljazeeraenglish"
+
+[[live]]
+name = "France 24"
+youtube = "@France24_en"
+
+[[live]]
+name = "Euronews"
+youtube = "@euronews"
 
 # Macro panel, from FRED (https://fred.stlouisfed.org/series/<id>).
 # transform: "level" (as published), "yoy" (% change vs 12 observations earlier),
@@ -235,7 +244,7 @@ unit = "%"
 note = "Year over year"
 
 [news]
-max_items = 300
+max_items = 2000
 keep_days = 7
 
 [[news.feeds]]
@@ -275,6 +284,21 @@ url = "https://finance.yahoo.com/news/rssindex"
 "Earnings" = ["earnings", "revenue", "guidance", "quarterly results", "profit", "eps"]
 "Energy" = ["oil", "opec", "crude", "natural gas", "energy"]
 "Crypto" = ["bitcoin", "crypto", "ethereum", "stablecoin"]
+
+[stories]
+# Articles from all feeds are grouped into one card per story.
+window_hours = 48
+threshold = 0.18          # word similarity + shared-name bonus needed to merge; lower = more merging
+strong = 0.5              # similarity that merges even without a shared name or ticker
+max_stories = 60
+# Summaries by Claude need ANTHROPIC_API_KEY in .env (or `ant auth login`).
+summaries = true
+model = "claude-opus-5-5"     # "claude-haiku-5-5" costs about 1/40th as much
+effort = "low"
+summarize_min_outlets = 2
+max_summaries_per_run = 8
+# Extra company names to treat as tickers, e.g. "rivian" = "RIVN"
+[stories.companies]
 
 [calendar]
 # iCalendar feeds of official release schedules.

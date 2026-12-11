@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from . import net
 from .db import Store
+from . import stories
 from .sources import alpaca, calendar, fred, live, news, trending, yahoo
 
 log = logging.getLogger("dashboard.refresh")
@@ -40,6 +41,11 @@ class Refresher:
         self.store = store
         self.status: dict[str, dict] = {}
         self._live_cache: dict[str, tuple[float, dict]] = {}
+        scfg = cfg.get("stories", {})
+        self.summarizer = (
+            stories.Summarizer(scfg.get("model", "claude-opus-5-5"), scfg.get("effort", "low"))
+            if scfg.get("summaries", True) else None
+        )
 
     # helpers ---------------------------------------------------------------
     def _ok(self, job: str, **extra):
@@ -156,19 +162,23 @@ class Refresher:
                 else:
                     added += self.store.add_news(res)
 
-            # Trending: Yahoo list + headline mentions
+            # Stories: group everything into one card per story
+            cards = await stories.build(self.store, self.cfg, self.summarizer)
+            self.store.put("stories", cards)
+
+            # Trending: Yahoo's list plus how many outlets cover each ticker
             try:
                 yahoo_list = await trending.fetch_trending(c)
             except Exception as e:  # noqa: BLE001
                 yahoo_list = []
                 errors["trending"] = str(e)[:200]
-            since = time.time() - 86400
-            mentions = Counter(
-                t
-                for item in self.store.list_news(limit=1000)
-                if item["published"] >= since and item["source"] != TICKER_NEWS
-                for t in item["tickers"]
-            )
+            mentions: Counter = Counter()
+            for card in cards:
+                if time.time() - card["last"] > 86400:
+                    continue
+                outlets = len([o for o in card["outlets"] if o != TICKER_NEWS])
+                for t in card["tickers"]:
+                    mentions[t] += outlets
             exclude = set(self.cfg["quotes"].get("watchlist", []))
             tcfg = self.cfg.get("trending", {})
             ranked = trending.rank(yahoo_list, mentions, exclude, tcfg.get("count", 10))
@@ -183,9 +193,10 @@ class Refresher:
                 except Exception as e:  # noqa: BLE001
                     errors[f"headlines:{t['symbol']}"] = str(e)[:200]
             for t in ranked:
-                t["headline"] = next(
-                    (n["title"] for n in self.store.list_news(limit=500) if t["symbol"] in n["tickers"]), None
-                )
+                top = next((card for card in cards if t["symbol"] in card["tickers"]), None)
+                t["headline"] = top["title"] if top else None
+                t["story_id"] = top["id"] if top else None
+                t["outlets"] = len(top["outlets"]) if top else 0
             if ranked or not self.store.get("trending"):
                 self.store.put("trending", ranked)
 
@@ -227,7 +238,10 @@ class Refresher:
         except Exception as e:  # noqa: BLE001
             info = {"video_id": None, "live": False, "channel_id": ch.get("channel_id"), "error": str(e)[:200]}
         if info.get("video_id"):
-            res = {"name": name, "kind": "youtube", "video_id": info["video_id"], "live": info["live"], "url": page}
+            res = {"name": name, "kind": "youtube", "video_id": info["video_id"], "live": info["live"],
+                   "embeddable": info.get("embeddable"), "url": page}
+            if info.get("embeddable") is False:
+                res["kind"] = "link"  # the channel blocks playback on other sites
         elif info.get("channel_id") or ch.get("channel_id"):
             res = {"name": name, "kind": "youtube_channel", "channel_id": info.get("channel_id") or ch["channel_id"], "url": page}
         else:

@@ -71,6 +71,9 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
             "calendar": store.get("calendar", []),
             "status": store.get("status", {}),
             "live_channels": [c["name"] for c in cfg.get("live", [])],
+            "live_default": next((c["name"] for c in cfg.get("live", []) if c.get("default")),
+                                 (cfg.get("live") or [{}])[0].get("name")),
+            "stories": store.get("stories", [])[:40],
             "topics": list(cfg["news"].get("topics", {}).keys()),
             "sources": [f["name"] for f in cfg["news"].get("feeds", [])],
         }
@@ -98,6 +101,13 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
             raise HTTPException(502, f"chart unavailable: {e}") from e
         chart_cache[key] = (time.time(), data)
         return data
+
+    @app.get("/api/story/{story_id}")
+    def story(story_id: str):
+        card = next((s for s in store.get("stories", []) if s["id"] == story_id), None)
+        if not card:
+            raise HTTPException(404, "unknown story")
+        return card
 
     @app.get("/api/macro/{series_id}")
     def macro_detail(series_id: str):

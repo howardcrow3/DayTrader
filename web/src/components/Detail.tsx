@@ -1,0 +1,222 @@
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState, type ReactNode } from "react";
+import { api, type CalEvent, type Overview, type Quote } from "../api";
+import { useOpenDetail, type DetailTarget } from "../detail";
+import { ago, arrow, compact, dir, fmtChange, fmtDate, fmtMacro, fmtPrice } from "../format";
+import { MacroChart } from "./MacroChart";
+import { PriceChart } from "./PriceChart";
+import { TONE } from "./Stories";
+
+const RANGES: [string, string][] = [["1d", "1D"], ["5d", "5D"], ["1mo", "1M"], ["6mo", "6M"], ["1y", "1Y"], ["5y", "5Y"], ["max", "Max"]];
+
+/** Full-screen drill-down for any clicked item. Esc or the backdrop closes it. */
+export function Detail({ target, overview, onClose }: { target: DetailTarget; overview?: Overview; onClose: () => void }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+  return (
+    <div className="backdrop" onClick={onClose}>
+      <div className="detail" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <button className="close" onClick={onClose} aria-label="Close">×</button>
+        {target.kind === "quote" && <QuoteDetail symbol={target.symbol} label={target.label} unit={target.unit} overview={overview} />}
+        {target.kind === "story" && <StoryDetail id={target.id} overview={overview} />}
+        {target.kind === "macro" && <MacroDetail id={target.id} />}
+        {target.kind === "event" && <EventDetail event={target.event} />}
+      </div>
+    </div>
+  );
+}
+
+function findQuote(o: Overview | undefined, symbol: string): Quote | null {
+  if (!o) return null;
+  for (const list of [o.markets, o.sectors, o.watchlist, o.trending]) {
+    const hit = (list as { symbol: string; quote: Quote | null }[]).find((x) => x.symbol === symbol);
+    if (hit?.quote) return hit.quote;
+  }
+  return null;
+}
+
+function Stat({ k, v }: { k: string; v: ReactNode }) {
+  return <div className="stat"><span className="muted small">{k}</span><span className="num">{v}</span></div>;
+}
+
+function QuoteDetail({ symbol, label, unit, overview }: { symbol: string; label?: string; unit?: string; overview?: Overview }) {
+  const [range, setRange] = useState("1d");
+  const chart = useQuery({ queryKey: ["chart", symbol, range], queryFn: () => api.chart(symbol, range), refetchInterval: range === "1d" ? 60_000 : false });
+  const news = useQuery({ queryKey: ["news", symbol], queryFn: () => api.news(symbol) });
+  const live = findQuote(overview, symbol);
+  const q = range === "1d" ? (chart.data ?? live) : live ?? chart.data;
+  const c = chart.data;
+  const first = c?.points?.[0]?.[1];
+  const last = c?.points?.at(-1)?.[1];
+  const rangeChg = range !== "1d" && first && last ? ((last - first) / first) * 100 : null;
+  const d = range === "1d" ? dir(q) : rangeChg == null ? "flat" : rangeChg >= 0 ? "up" : "down";
+  const stories = (overview?.stories ?? []).filter((s) => s.tickers.includes(symbol));
+  const open = useOpenDetail();
+  return (
+    <>
+      <header className="d-head">
+        <div>
+          <h1>{label ?? symbol} {label && <span className="muted num">{symbol}</span>}</h1>
+          {q?.name && q.name !== label && <p className="muted">{q.name}</p>}
+        </div>
+        <div className="d-price">
+          <span className="big num">{fmtPrice(q?.price, unit)}</span>
+          <span className={`num ${dir(q)}`}>{arrow(dir(q))} {fmtChange(q, unit)} today</span>
+          {rangeChg != null && <span className={`num small ${d}`}>{rangeChg >= 0 ? "+" : ""}{rangeChg.toFixed(2)}% over {RANGES.find((r) => r[0] === range)?.[1]}</span>}
+        </div>
+      </header>
+      <div className="seg ranges">
+        {RANGES.map(([r, l]) => <button key={r} className={r === range ? "on" : ""} onClick={() => setRange(r)}>{l}</button>)}
+      </div>
+      <div className="chart-box">
+        {chart.isLoading && <p className="empty">Loading chart…</p>}
+        {chart.isError && <p className="empty">Chart unavailable: {(chart.error as Error).message}</p>}
+        {c && c.points.length > 1 && <PriceChart key={range} points={c.points} base={range === "1d" ? c.prev_close : null} up={d !== "down"} intraday={range === "1d" || range === "5d" || range === "1mo"} />}
+      </div>
+      <div className="stats">
+        <Stat k="Prev close" v={fmtPrice(q?.prev_close, unit)} />
+        <Stat k="Day low" v={fmtPrice(q?.low, unit)} />
+        <Stat k="Day high" v={fmtPrice(q?.high, unit)} />
+        <Stat k="Volume" v={compact(q?.volume)} />
+        <Stat k="Source" v={<span className="small">{q?.source ?? "–"}{q?.delayed ? " (EOD)" : ""}</span>} />
+      </div>
+      {stories.length > 0 && (
+        <section>
+          <h3>Stories mentioning {symbol}</h3>
+          <ul className="d-list">
+            {stories.map((s) => (
+              <li key={s.id}><button className="linkish" onClick={() => open({ kind: "story", id: s.id })}>{s.title}</button>
+                <span className="muted small"> · {s.outlets.length} sources · {ago(s.last)}</span></li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <section>
+        <h3>Headlines</h3>
+        {news.data?.length ? (
+          <ul className="d-list">
+            {news.data.map((a) => (
+              <li key={a.id}><a href={a.link} target="_blank" rel="noreferrer">{a.title}</a> <span className="muted small">· {a.source} · {ago(a.published)}</span></li>
+            ))}
+          </ul>
+        ) : <p className="empty">{news.isLoading ? "Loading…" : "No recent headlines for this symbol."}</p>}
+      </section>
+    </>
+  );
+}
+
+function StoryDetail({ id, overview }: { id: string; overview?: Overview }) {
+  const story = useQuery({ queryKey: ["story", id], queryFn: () => api.story(id) });
+  const open = useOpenDetail();
+  const s = story.data ?? overview?.stories.find((x) => x.id === id);
+  if (!s) return <p className="empty">{story.isError ? "This story has aged out." : "Loading…"}</p>;
+  const span = Math.max(1, s.last - s.first);
+  const tone = s.tone ? TONE[s.tone] : null;
+  return (
+    <>
+      <header className="d-head">
+        <div>
+          <p className="kicker">{s.topics.join(" · ") || "Story"}</p>
+          <h1>{s.title}</h1>
+          <p className="muted small">{s.count} articles from {s.outlets.length} {s.outlets.length === 1 ? "source" : "sources"} · first seen {ago(s.first)} · updated {ago(s.last)}
+            {tone && <> · <span className={tone.cls}>{tone.label}</span></>}</p>
+        </div>
+      </header>
+      {s.summary ? <p className="lede">{s.summary}</p> : <p className="muted">No summary yet. {s.summarized ? "" : "Summaries need an Anthropic credential; see the README."}</p>}
+      {s.why.length > 0 && (
+        <section>
+          <h3>Why it matters</h3>
+          <ul className="why-list">{s.why.map((w, i) => <li key={i}>{w}</li>)}</ul>
+        </section>
+      )}
+      {s.tickers.length > 0 && (
+        <section>
+          <h3>Tickers</h3>
+          <div className="ticker-row">
+            {s.tickers.map((t) => {
+              const q = findQuote(overview, t), d = dir(q);
+              return (
+                <button key={t} className="ticker" onClick={() => open({ kind: "quote", symbol: t })}>
+                  <span className="sym num">{t}</span>
+                  <span className={`num small ${d}`}>{q ? `${arrow(d)} ${fmtChange(q)}` : "quote"}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      <section>
+        <h3>Coverage timeline</h3>
+        <div className="timeline" aria-hidden="true">
+          {s.articles.map((a) => <span key={a.id} className="tick" style={{ left: `${((a.published - s.first) / span) * 100}%` }} title={`${a.source}: ${a.title}`} />)}
+        </div>
+        <div className="timeline-labels muted small"><span>{ago(s.first)}</span><span>{ago(s.last)}</span></div>
+      </section>
+      <section>
+        <h3>Sources ({s.articles.length})</h3>
+        <table className="sources">
+          <tbody>
+            {s.articles.map((a) => (
+              <tr key={a.id}>
+                <td className="muted small nowrap">{a.source}</td>
+                <td><a href={a.link} target="_blank" rel="noreferrer">{a.title}</a>{a.summary && <div className="muted small clamp">{a.summary}</div>}</td>
+                <td className="muted small nowrap r">{ago(a.published)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </>
+  );
+}
+
+function MacroDetail({ id }: { id: string }) {
+  const m = useQuery({ queryKey: ["macro", id], queryFn: () => api.macro(id) });
+  if (!m.data) return <p className="empty">{m.isError ? "Series unavailable." : "Loading…"}</p>;
+  const x = m.data;
+  const recent = x.series.slice(-12).reverse();
+  return (
+    <>
+      <header className="d-head">
+        <div>
+          <h1>{x.label}</h1>
+          <p className="muted small">{x.note} · FRED <a href={`https://fred.stlouisfed.org/series/${x.fred}`} target="_blank" rel="noreferrer">{x.fred}</a></p>
+        </div>
+        <div className="d-price">
+          <span className="big num">{fmtMacro(x.latest?.[1], x.unit, x.decimals)}</span>
+          <span className="muted small">{x.latest ? fmtDate(x.latest[0]) : ""}</span>
+        </div>
+      </header>
+      <div className="stats">
+        <Stat k="Prior" v={fmtMacro(x.prior?.[1], x.unit, x.decimals)} />
+        <Stat k="Year ago" v={fmtMacro(x.year_ago?.[1], x.unit, x.decimals)} />
+      </div>
+      <div className="chart-box tall"><MacroChart series={x.series} unit={x.unit} decimals={x.decimals} label={x.label} /></div>
+      <section>
+        <h3>Recent readings</h3>
+        <table className="sources">
+          <tbody>{recent.map(([d, v]) => <tr key={d}><td className="num">{fmtDate(d)}</td><td className="num r">{fmtMacro(v, x.unit, x.decimals)}</td></tr>)}</tbody>
+        </table>
+      </section>
+    </>
+  );
+}
+
+function EventDetail({ event: e }: { event: CalEvent }) {
+  return (
+    <>
+      <header className="d-head">
+        <div>
+          <p className="kicker">{e.source}</p>
+          <h1>{e.title}</h1>
+          <p className="muted">{fmtDate(e.date)}{e.time ? ` at ${e.time} ET` : ""}</p>
+        </div>
+      </header>
+      {e.detail && <p className="lede">{e.detail}</p>}
+      {e.link && <p><a href={e.link} target="_blank" rel="noreferrer">Official release page</a></p>}
+    </>
+  );
+}

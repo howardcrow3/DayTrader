@@ -48,6 +48,6 @@ def test_trending_rank_excludes_non_stocks():
 
 
 def test_live_page():
-    html = '<link rel="canonical" href="https://www.youtube.com/watch?v=abcdefghijk">"isLiveNow":true "channelId":"UC1234567890123456789012"'
-    assert live.parse_live_page(html) == {"video_id": "abcdefghijk", "live": True, "channel_id": "UC1234567890123456789012"}
+    html = '<link rel="canonical" href="https://www.youtube.com/watch?v=abcdefghijk">"isLiveNow":true "playableInEmbed":true "channelId":"UC1234567890123456789012"'
+    assert live.parse_live_page(html) == {"embeddable": True, "video_id": "abcdefghijk", "live": True, "channel_id": "UC1234567890123456789012"}
     assert live.parse_live_page("<html></html>")["video_id"] is None
