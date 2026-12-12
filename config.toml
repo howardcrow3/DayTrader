@@ -14,6 +14,7 @@ macro = 21600                 # FRED data changes at most daily
 calendar = 43200
 form4 = 300                   # SEC insider filings, weekdays 6:00-22:00 ET (hourly otherwise)
 congress = 7200               # House + Senate trades via FMP: 2 calls a run, about 24 a day
+whales = 120                  # Polymarket top wallets (free, no key)
 
 [quotes]
 # "yahoo" (no key, unofficial, covers indices/futures/crypto) or
@@ -365,3 +366,15 @@ SSHR = ["Health care"]                               # Senate HELP
 SSFI = ["Health care", "Financials"]                 # Senate Finance
 HSWM = ["Health care", "Financials"]                 # House Ways and Means
 HSZS = ["Technology"]                                # House Select Committee on China
+
+[whales]
+# Polymarket's most profitable wallets (public Data API, no key). An alert fires
+# when several of them buy the same outcome of the same market within a short window.
+enabled = true
+period = "month"              # leaderboard window: day, week, month or all
+wallets = 50
+leaderboard_hours = 6         # how often to refresh the wallet list
+window_minutes = 15
+min_wallets = 3
+min_cash = 1000               # ignore buys under this many dollars
+keep_hours = 48

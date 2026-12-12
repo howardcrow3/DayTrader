@@ -171,3 +171,31 @@ def test_scoring():
     items = insiders.feed(buys, scored, 50)
     assert items[0]["score"] == max(x["score"] for x in items)
     assert insiders.ticker_flags(items)["ACME"]["label"] == "Insider buy"
+
+
+def test_polymarket_convergence():
+    from dashboard.sources import polymarket as pm
+    board = pm.parse_leaderboard({"data": [{"rank": 1, "user_id": "0xAAA", "user_name": "alpha", "pnl": 9e5},
+                                           {"rank": 2, "user_id": "0xbbb", "user_name": "", "pnl": 5e5},
+                                           {"rank": 12, "user_id": "0xccc", "user_name": "gamma", "pnl": 1e5},
+                                           {"rank": 30, "user_id": "0xddd", "user_name": "delta", "pnl": 5e4}],
+                                  "pagination": {"has_more": False}})
+    assert board[0]["wallet"] == "0xaaa"
+    wallets = {w["wallet"]: w for w in board}
+
+    def tr(w, ts, cash=5000, side="BUY", market="0xm1", outcome="Yes"):
+        return {"proxy_wallet": w, "side": side, "condition_id": market, "size": cash / 0.5, "price": 0.5, "timestamp": ts,
+                "title": "Fed cuts in January?", "slug": "fed-jan", "event_slug": "fed-decision-january", "outcome": outcome,
+                "transaction_hash": f"tx{w}{ts}"}
+    t0 = 1_800_000_000
+    rows = pm.parse_trades({"data": [tr("0xaaa", t0), tr("0xbbb", t0 + 300), tr("0xccc", t0 + 800),
+                                     tr("0xddd", t0 + 5000),                       # outside the 15-minute window
+                                     tr("0xaaa", t0, market="0xm2"), tr("0xbbb", t0 + 60, market="0xm2"),  # only 2 wallets
+                                     tr("0xccc", t0 + 100, side="SELL"),
+                                     tr("0xccc", t0 + 200, outcome="No")]})
+    alerts = pm.convergence(rows, wallets)
+    assert len(alerts) == 1
+    a = alerts[0]
+    assert {w["wallet"] for w in a["wallets"]} == {"0xaaa", "0xbbb", "0xccc"}
+    assert a["value"] == 15000 and a["url"] == "https://polymarket.com/event/fed-decision-january"
+    assert a["score"] >= 70 and a["outcome"] == "Yes"

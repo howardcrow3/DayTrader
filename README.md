@@ -44,7 +44,7 @@ just use the lead headline instead of a summary.
 `max_summaries_per_run` caps spend per news refresh, and a story is only
 summarized again when new articles join it.
 
-### Insiders & Congress
+### Smart money: insiders, Congress and whales
 
 - **Company insiders (SEC Form 4).** The server reads EDGAR's latest-filings feed
   every 5 minutes on weekdays and keeps only open-market purchases (code P) of
@@ -62,6 +62,11 @@ summarized again when new articles join it.
   official filing. Items under `min_score` are hidden; at `trending_score` the
   ticker joins "In the news". Weights and the committee-to-sector map are in
   `config.toml`.
+
+- **Polymarket whales.** Every 2 minutes the server checks the recent buys of
+  the 50 most profitable Polymarket wallets this month (public Data API, no key)
+  and raises an alert when 3 or more buy the same outcome within 15 minutes.
+  Settings are under `[whales]` in `config.toml`.
 
 ### Live TV
 

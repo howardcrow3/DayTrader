@@ -159,3 +159,4 @@ a { color: var(--series); text-decoration: none; } a:hover { text-decoration: un
 .tag { font-size: 10px; padding: 1px 6px; border-radius: 3px; margin-left: 6px; background: var(--neutral); color: var(--text-2); white-space: nowrap; vertical-align: 1px; }
 .tag.insider { background: #1d3b2c; color: var(--up); } .tag.congress { background: #1d2c47; color: var(--series); }
 .quotes .tag { cursor: pointer; }
+.tag.whale { background: #33224a; color: #c39bff; }

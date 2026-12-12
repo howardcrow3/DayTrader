@@ -110,6 +110,8 @@ def ticker_flags(items: list[dict]) -> dict[str, dict]:
     """Best insider/congress item per ticker, for badges on the stock list."""
     best: dict[str, dict] = {}
     for x in items:
+        if not x.get("symbol"):
+            continue  # Polymarket alerts have no ticker
         cur = best.get(x["symbol"])
         if not cur or x["score"] > cur["score"]:
             best[x["symbol"]] = {"kind": x["kind"], "score": x["score"], "id": x["id"],

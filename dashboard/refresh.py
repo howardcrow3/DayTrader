@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from . import net
 from .db import Store
 from . import insiders, stories
-from .sources import alpaca, calendar, congress, fred, live, news, sec, trending, yahoo
+from .sources import alpaca, calendar, congress, fred, live, news, polymarket, sec, trending, yahoo
 
 log = logging.getLogger("dashboard.refresh")
 ET = ZoneInfo("America/New_York")
@@ -225,7 +225,7 @@ class Refresher:
         trades = insiders.score_congress(
             self.store.get("congress_trades", []), self.store.get("committees", {}), self.store.get("sectors", {}),
             icfg.get("committee_sectors", {}), strong_buys, news_t, icfg.get("congress_cluster_days", 30))
-        items = insiders.feed(buys, trades, icfg.get("min_score", 50), icfg.get("max_items", 80))
+        items = insiders.feed(buys, trades + self.store.get("whale_alerts", []), icfg.get("min_score", 50), icfg.get("max_items", 80))
         self.store.put("insiders", items)
         self.store.put("insider_flags", insiders.ticker_flags(items))
 
@@ -321,6 +321,44 @@ class Refresher:
         else:
             self._ok("congress", count=len(kept), errors=errors)
 
+    async def refresh_whales(self) -> None:
+        """Polymarket: top wallets by profit, and markets several of them buy together."""
+        wcfg = self.cfg.get("whales", {})
+        if not wcfg.get("enabled", True):
+            return
+        now = int(time.time())
+        errors: dict = {}
+        async with net.client() as c:
+            wallets = self.store.get("whale_wallets", [])
+            if not wallets or now - (self.store.updated_at("whale_wallets") or 0) > wcfg.get("leaderboard_hours", 6) * 3600:
+                try:
+                    wallets = await polymarket.fetch_leaderboard(c, wcfg.get("period", "month"), wcfg.get("wallets", 50))
+                    self.store.put("whale_wallets", wallets)
+                except Exception as e:  # noqa: BLE001
+                    errors["leaderboard"] = str(e)[:200]
+            if not wallets:
+                self._fail("whales", f"no leaderboard: {errors}")
+                return
+            last = self.store.get("whale_polled", 0)
+            since = max(last - 600, now - 86400)
+            new, errs = await polymarket.fetch_all_buys(c, [w["wallet"] for w in wallets], since)
+            errors.update(errs)
+        keep = now - wcfg.get("keep_hours", 48) * 3600
+        trades = {(t["tx"], t["wallet"], t["market"], t["outcome"], t["ts"]): t for t in self.store.get("whale_trades", [])}
+        for t in new:
+            trades[(t["tx"], t["wallet"], t["market"], t["outcome"], t["ts"])] = t
+        kept = [t for t in trades.values() if t["ts"] >= keep]
+        self.store.put("whale_trades", kept)
+        self.store.put("whale_polled", now)
+        alerts = polymarket.convergence(kept, {w["wallet"]: w for w in wallets}, wcfg.get("window_minutes", 15),
+                                        wcfg.get("min_wallets", 3), wcfg.get("min_cash", 1000))
+        self.store.put("whale_alerts", alerts)
+        self.rebuild_insiders()
+        if len(errs) >= len(wallets):
+            self._fail("whales", f"all wallet requests failed, e.g. {next(iter(errs.values()))}")
+        else:
+            self._ok("whales", wallets=len(wallets), trades=len(kept), alerts=len(alerts), errors=len(errors))
+
     # calendar ----------------------------------------------------------------
     async def refresh_calendar(self) -> None:
         ccfg = self.cfg["calendar"]
@@ -389,6 +427,7 @@ class Refresher:
             loop(self.refresh_news, lambda: r.get("news", 300)),
             loop(self.refresh_form4, form4_interval, first_delay=10),
             loop(self.refresh_congress, lambda: r.get("congress", 7200), first_delay=20),
+            loop(self.refresh_whales, lambda: r.get("whales", 120), first_delay=15),
             loop(self.refresh_quotes, quote_interval, first_delay=3),  # after trending is known
             loop(self.refresh_macro, lambda: r.get("macro", 21600)),
             loop(self.refresh_calendar, lambda: r.get("calendar", 43200)),
@@ -397,4 +436,4 @@ class Refresher:
     async def run_once(self) -> None:
         await self.refresh_news()
         await asyncio.gather(self.refresh_quotes(), self.refresh_macro(), self.refresh_calendar(),
-                             self.refresh_form4(), self.refresh_congress())
+                             self.refresh_form4(), self.refresh_congress(), self.refresh_whales())

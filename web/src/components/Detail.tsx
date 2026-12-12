@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, type CalEvent, type Overview, type Quote } from "../api";
+import { api, type CalEvent, type InsiderItem, type Overview, type Quote } from "../api";
 import { useOpenDetail, type DetailTarget } from "../detail";
 import { ago, arrow, compact, dir, fmtChange, fmtDate, fmtMacro, fmtPrice } from "../format";
 import { MacroChart } from "./MacroChart";
@@ -240,6 +240,7 @@ function FilingDetail({ id, overview }: { id: string; overview?: Overview }) {
   const open = useOpenDetail();
   const i = q.data ?? overview?.insiders.find((x) => x.id === id);
   if (!i) return <p className="empty">{q.isError ? "This filing has aged out." : "Loading…"}</p>;
+  if (i.kind === "whale") return <WhaleDetail i={i} />;
   const quote = findQuote(overview, i.symbol), d = dir(quote);
   const insider = i.kind === "insider";
   return (
@@ -296,6 +297,47 @@ function FilingDetail({ id, overview }: { id: string; overview?: Overview }) {
       )}
       <p style={{ marginTop: 18 }}><a href={i.url} target="_blank" rel="noreferrer">Open the official filing ↗</a></p>
       {!insider && <p className="muted small">Members have up to 45 days to report a trade, so this is a disclosure, not a live signal. Amounts are the ranges members report.</p>}
+    </>
+  );
+}
+
+function WhaleDetail({ i }: { i: InsiderItem }) {
+  const time = (ts: number) => new Date(ts * 1000).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return (
+    <>
+      <header className="d-head">
+        <div>
+          <p className="kicker">Polymarket · top wallets buying together</p>
+          <h1>{i.company}</h1>
+          <p className="muted">Outcome bought: <span className="accent">{i.outcome}</span></p>
+        </div>
+        <div className="d-price">
+          <span className={`score big-score ${scoreClass(i.score)}`}>{i.score}</span>
+          <span className="muted small">signal score</span>
+        </div>
+      </header>
+      <div className="stats">
+        <Stat k="Wallets" v={i.wallets?.length ?? 0} />
+        <Stat k="Bought together" v={money(i.value)} />
+        <Stat k="Avg price" v={i.avg_price != null ? `${(i.avg_price * 100).toFixed(0)}¢` : "–"} />
+      </div>
+      <section>
+        <h3>Why it scored {i.score}</h3>
+        <table className="sources"><tbody>{i.reasons.map((r) => <tr key={r.text}><td>{r.text}</td><td className="num r">+{r.points}</td></tr>)}</tbody></table>
+      </section>
+      <section>
+        <h3>Wallets</h3>
+        <table className="sources">
+          <tbody>{i.wallets?.map((w) => (
+            <tr key={w.wallet}>
+              <td><a href={w.url} target="_blank" rel="noreferrer">{w.name}</a>{w.rank ? <span className="muted small"> · #{w.rank} by profit</span> : null}</td>
+              <td className="num r">{money(w.cash)}</td>
+              <td className="muted small r nowrap">{time(w.first)} ET</td>
+            </tr>))}</tbody>
+        </table>
+      </section>
+      <p style={{ marginTop: 18 }}><a href={i.url} target="_blank" rel="noreferrer">Open the market on Polymarket ↗</a></p>
+      <p className="muted small">Prices are the cost of one share that pays $1 if the outcome happens, so 62¢ means the market puts it at about 62%.</p>
     </>
   );
 }

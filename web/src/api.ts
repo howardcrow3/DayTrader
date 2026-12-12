@@ -43,13 +43,15 @@ export interface JobStatus { ok: boolean; at?: number; error?: string; error_at?
 
 export interface Reason { text: string; points: number }
 export interface InsiderItem {
-  id: string; kind: "insider" | "congress"; symbol: string; company: string; who: string;
+  id: string; kind: "insider" | "congress" | "whale"; symbol: string; company: string; who: string;
   value: number | null; trade_date: string; filed: string; url: string; score: number; reasons: Reason[]; cluster: string[];
   // Form 4 purchases
   role?: string; shares?: number; price?: number; stake_change?: number | null; joint_owners?: string[];
   // Congress
   chamber?: "House" | "Senate"; district?: string; owner?: string; side?: "buy" | "sell" | "exchange"; type?: string;
   amount?: string; lag_days?: number | null; sector?: string | null; committees?: string[]; committee_match?: string[]; lots?: number; comment?: string;
+  // Polymarket whales
+  outcome?: string; avg_price?: number | null; wallets?: { wallet: string; name: string; rank: number | null; cash: number; shares: number; first: number; url: string }[];
   related?: InsiderItem[];
 }
 
