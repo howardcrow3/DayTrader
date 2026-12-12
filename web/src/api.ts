@@ -21,7 +21,8 @@ export interface Quote {
 
 export interface MarketItem { label: string; symbol: string; unit?: string; fred?: string; quote: Quote | null }
 export interface SectorItem { label: string; symbol: string; quote: Quote | null }
-export interface StockItem { symbol: string; quote: Quote | null; headline?: string | null; story_id?: string | null; outlets?: number; mentions?: number; yahoo_rank?: number | null }
+export interface InsiderFlag { kind: "insider" | "congress"; score: number; id: string; label: string }
+export interface StockItem { symbol: string; quote: Quote | null; insider?: InsiderFlag | null; headline?: string | null; story_id?: string | null; outlets?: number; mentions?: number; yahoo_rank?: number | null }
 
 export interface Article { id: string; source: string; title: string; link: string; summary?: string; published: number }
 export interface Story {
@@ -40,6 +41,18 @@ export interface CalEvent { source: string; kind: string; title: string; date: s
 
 export interface JobStatus { ok: boolean; at?: number; error?: string; error_at?: number; errors?: Record<string, string> }
 
+export interface Reason { text: string; points: number }
+export interface InsiderItem {
+  id: string; kind: "insider" | "congress"; symbol: string; company: string; who: string;
+  value: number | null; trade_date: string; filed: string; url: string; score: number; reasons: Reason[]; cluster: string[];
+  // Form 4 purchases
+  role?: string; shares?: number; price?: number; stake_change?: number | null; joint_owners?: string[];
+  // Congress
+  chamber?: "House" | "Senate"; district?: string; owner?: string; side?: "buy" | "sell" | "exchange"; type?: string;
+  amount?: string; lag_days?: number | null; sector?: string | null; committees?: string[]; committee_match?: string[]; lots?: number; comment?: string;
+  related?: InsiderItem[];
+}
+
 export interface Overview {
   now: number;
   session: "regular" | "extended" | "closed";
@@ -50,6 +63,7 @@ export interface Overview {
   macro: Macro[];
   calendar: CalEvent[];
   stories: Story[];
+  insiders: InsiderItem[];
   status: Record<string, JobStatus>;
   live_channels: string[];
   live_default: string | null;
@@ -71,5 +85,6 @@ export const api = {
   macro: (id: string) => get<Macro>(`/api/macro/${encodeURIComponent(id)}`),
   story: (id: string) => get<Story>(`/api/story/${encodeURIComponent(id)}`),
   live: (name: string) => get<LiveStream>(`/api/live/${encodeURIComponent(name)}`),
+  insider: (id: string) => get<InsiderItem>(`/api/insider/${encodeURIComponent(id)}`),
   news: (symbol: string) => get<Article[]>(`/api/news?symbol=${encodeURIComponent(symbol)}&limit=30`),
 };

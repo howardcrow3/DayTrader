@@ -12,6 +12,8 @@ quotes_off_hours = 900
 news = 300
 macro = 21600                 # FRED data changes at most daily
 calendar = 43200
+form4 = 300                   # SEC insider filings, weekdays 6:00-22:00 ET (hourly otherwise)
+congress = 7200               # House + Senate trades via FMP: 2 calls a run, about 24 a day
 
 [quotes]
 # "yahoo" (no key, unofficial, covers indices/futures/crypto) or
@@ -321,3 +323,45 @@ fomc = [
   { start = "2027-10-26", end = "2027-10-27", sep = false },
   { start = "2027-11-16", end = "2027-11-17", sep = true },
 ]
+
+[insiders]
+# SEC Form 4: keep only open-market purchases (code P), drop 10b5-1 plan trades,
+# grants, option exercises and sales. Needs SEC_USER_AGENT in .env.
+min_value = 250000            # smallest purchase kept, in dollars
+min_score = 50                # items below this score are hidden (0-100)
+trending_score = 75           # at or above this, the ticker joins "In the news"
+cluster_days = 14             # insiders buying the same stock within this many days
+keep_days = 30
+feed_pages = 5                # 100 filings a page from EDGAR's latest-filings feed
+max_filings_per_run = 300
+sec_requests_per_second = 5   # the SEC allows 10
+# Congress: needs FMP_API_KEY in .env.
+congress_pages = 1            # 100 rows per chamber per run
+congress_cluster_days = 30
+congress_keep_days = 90
+max_items = 80
+
+# Which committee oversees which sectors. A trade in a sector the member's
+# committee oversees scores higher. Committee ids are from congress-legislators.
+[insiders.committee_sectors]
+HSAS = ["Defense & aerospace"]                       # House Armed Services
+SSAS = ["Defense & aerospace"]                       # Senate Armed Services
+HLIG = ["Defense & aerospace", "Technology"]         # House Intelligence
+SLIN = ["Defense & aerospace", "Technology"]         # Senate Intelligence
+HSHM = ["Defense & aerospace", "Technology"]         # House Homeland Security
+SSGA = ["Defense & aerospace", "Technology"]         # Senate Homeland Security
+HSBA = ["Financials", "Real estate"]                 # House Financial Services
+SSBK = ["Financials", "Real estate"]                 # Senate Banking
+HSIF = ["Energy", "Health care", "Communication", "Technology", "Utilities"]  # House Energy and Commerce
+SSEG = ["Energy", "Materials", "Utilities"]          # Senate Energy and Natural Resources
+HSII = ["Energy", "Materials"]                       # House Natural Resources
+SSEV = ["Utilities", "Energy", "Industrials"]        # Senate Environment and Public Works
+SSCM = ["Communication", "Technology", "Transportation", "Consumer"]  # Senate Commerce
+HSPW = ["Transportation", "Industrials"]             # House Transportation and Infrastructure
+HSSY = ["Technology", "Defense & aerospace"]         # House Science, Space, and Technology
+HSAG = ["Agriculture & food"]                        # House Agriculture
+SSAF = ["Agriculture & food"]                        # Senate Agriculture
+SSHR = ["Health care"]                               # Senate HELP
+SSFI = ["Health care", "Financials"]                 # Senate Finance
+HSWM = ["Health care", "Financials"]                 # House Ways and Means
+HSZS = ["Technology"]                                # House Select Committee on China

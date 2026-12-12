@@ -5,6 +5,7 @@ import { api } from "./api";
 import { Calendar } from "./components/Calendar";
 import { Detail } from "./components/Detail";
 import { Economy } from "./components/Economy";
+import { Insiders } from "./components/Insiders";
 import { Live } from "./components/Live";
 import { Markets } from "./components/Markets";
 import { Panel } from "./components/Panel";
@@ -15,7 +16,7 @@ import { DetailContext, type DetailTarget } from "./detail";
 import { ago } from "./format";
 
 const Grid = WidthProvider(Responsive);
-const LAYOUT_KEY = "daytrader.layout.v2";
+const LAYOUT_KEY = "daytrader.layout.v3";
 const BREAKPOINTS = { lg: 1400, md: 1000, sm: 700, xs: 0 };
 const COLS = { lg: 12, md: 8, sm: 6, xs: 1 };
 
@@ -24,13 +25,13 @@ const box = (b: Box[]): Layout[] => b.map(([i, x, y, w, h]) => ({ i, x, y, w, h,
 
 /** Layout A, "Trading desk": markets strip, then live+sectors | stocks | stories, then economy + calendar. */
 const DEFAULTS: Layouts = {
-  lg: box([["markets", 0, 0, 12, 4], ["live", 0, 4, 4, 9], ["sectors", 0, 13, 4, 7], ["stocks", 4, 4, 4, 16], ["stories", 8, 4, 4, 16], ["economy", 0, 20, 8, 9], ["calendar", 8, 20, 4, 9]]),
-  md: box([["markets", 0, 0, 8, 8], ["live", 0, 8, 4, 9], ["sectors", 4, 8, 4, 9], ["stories", 0, 17, 4, 16], ["stocks", 4, 17, 4, 16], ["economy", 0, 33, 8, 11], ["calendar", 0, 44, 8, 8]]),
-  sm: box([["markets", 0, 0, 6, 10], ["live", 0, 10, 6, 10], ["stories", 0, 20, 6, 16], ["stocks", 0, 36, 6, 14], ["sectors", 0, 50, 6, 8], ["economy", 0, 58, 6, 14], ["calendar", 0, 72, 6, 9]]),
-  xs: box([["markets", 0, 0, 1, 14], ["live", 0, 14, 1, 8], ["stories", 0, 22, 1, 16], ["stocks", 0, 38, 1, 14], ["sectors", 0, 52, 1, 9], ["economy", 0, 61, 1, 22], ["calendar", 0, 83, 1, 10]]),
+  lg: box([["markets", 0, 0, 12, 4], ["live", 0, 4, 4, 9], ["sectors", 0, 13, 4, 7], ["stocks", 4, 4, 4, 16], ["stories", 8, 4, 4, 16], ["economy", 0, 20, 8, 9], ["calendar", 8, 20, 4, 9], ["insiders", 0, 29, 12, 11]]),
+  md: box([["markets", 0, 0, 8, 8], ["live", 0, 8, 4, 9], ["sectors", 4, 8, 4, 9], ["stories", 0, 17, 4, 16], ["stocks", 4, 17, 4, 16], ["economy", 0, 33, 8, 11], ["insiders", 0, 44, 8, 12], ["calendar", 0, 56, 8, 8]]),
+  sm: box([["markets", 0, 0, 6, 10], ["live", 0, 10, 6, 10], ["stories", 0, 20, 6, 16], ["stocks", 0, 36, 6, 14], ["sectors", 0, 50, 6, 8], ["economy", 0, 58, 6, 14], ["insiders", 0, 72, 6, 13], ["calendar", 0, 85, 6, 9]]),
+  xs: box([["markets", 0, 0, 1, 14], ["live", 0, 14, 1, 8], ["stories", 0, 22, 1, 16], ["stocks", 0, 38, 1, 14], ["sectors", 0, 52, 1, 9], ["economy", 0, 61, 1, 22], ["calendar", 0, 83, 1, 10], ["insiders", 0, 93, 1, 14]]),
 };
 
-const PHONE_ORDER = ["markets", "live", "stories", "stocks", "sectors", "economy", "calendar"];
+const PHONE_ORDER = ["markets", "live", "stories", "stocks", "insiders", "sectors", "economy", "calendar"];
 
 function loadLayouts(): Layouts {
   try {
@@ -91,6 +92,7 @@ export function App() {
     <div key="stocks"><Stocks trending={data?.trending ?? []} watchlist={data?.watchlist ?? []} /></div>,
     <div key="stories"><Stories stories={data?.stories ?? []} topics={data?.topics ?? []} query={query} /></div>,
     <div key="economy"><Panel title="Economy"><Economy items={data?.macro ?? []} /></Panel></div>,
+    <div key="insiders"><Insiders items={data?.insiders ?? []} status={data?.status ?? {}} /></div>,
     <div key="calendar"><Panel title="Calendar"><Calendar events={data?.calendar ?? []} /></Panel></div>,
   ];
 

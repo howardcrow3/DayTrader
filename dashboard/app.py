@@ -53,8 +53,9 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         quotes = store.get("quotes", {})
         markets = [{**m, "quote": with_fallback(quotes, m["symbol"])} for m in cfg["markets"]]
         sectors = [{**s, "quote": quotes.get(s["symbol"])} for s in cfg.get("sectors", {}).get("items", [])]
-        watch = [{"symbol": s, "quote": quotes.get(s)} for s in cfg["quotes"].get("watchlist", [])]
-        trend = [{**t, "quote": quotes.get(t["symbol"])} for t in store.get("trending", [])]
+        flags = store.get("insider_flags", {})
+        watch = [{"symbol": s, "quote": quotes.get(s), "insider": flags.get(s)} for s in cfg["quotes"].get("watchlist", [])]
+        trend = [{**t, "quote": quotes.get(t["symbol"]), "insider": flags.get(t["symbol"])} for t in store.get("trending", [])]
         macro = [{**m, "series": m["series"][-60:] if m.get("series") else []} for m in store.get("macro", [])]
         # Daily series would show only ~2 months in 60 points: send the last 3 years of daily data instead.
         for m, full in zip(macro, store.get("macro", [])):
@@ -74,6 +75,7 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
             "live_default": next((c["name"] for c in cfg.get("live", []) if c.get("default")),
                                  (cfg.get("live") or [{}])[0].get("name")),
             "stories": store.get("stories", [])[:40],
+            "insiders": store.get("insiders", [])[:50],
             "topics": list(cfg["news"].get("topics", {}).keys()),
             "sources": [f["name"] for f in cfg["news"].get("feeds", [])],
         }
@@ -108,6 +110,20 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         if not card:
             raise HTTPException(404, "unknown story")
         return card
+
+    @app.get("/api/insiders")
+    def insider_list(symbol: str | None = None, kind: str | None = None):
+        items = store.get("insiders", [])
+        return [i for i in items if (not symbol or i["symbol"] == symbol) and (not kind or i["kind"] == kind)]
+
+    @app.get("/api/insider/{item_id}")
+    def insider_item(item_id: str):
+        items = store.get("insiders", [])
+        item = next((i for i in items if i["id"] == item_id), None)
+        if not item:
+            raise HTTPException(404, "unknown filing")
+        related = [i for i in items if i["symbol"] == item["symbol"] and i["id"] != item_id]
+        return {**item, "related": related}
 
     @app.get("/api/macro/{series_id}")
     def macro_detail(series_id: str):

@@ -5,6 +5,7 @@ import { useOpenDetail, type DetailTarget } from "../detail";
 import { ago, arrow, compact, dir, fmtChange, fmtDate, fmtMacro, fmtPrice } from "../format";
 import { MacroChart } from "./MacroChart";
 import { PriceChart } from "./PriceChart";
+import { money, scoreClass, what, who } from "./Insiders";
 import { TONE } from "./Stories";
 
 const RANGES: [string, string][] = [["1d", "1D"], ["5d", "5D"], ["1mo", "1M"], ["6mo", "6M"], ["1y", "1Y"], ["5y", "5Y"], ["max", "Max"]];
@@ -24,6 +25,7 @@ export function Detail({ target, overview, onClose }: { target: DetailTarget; ov
         {target.kind === "story" && <StoryDetail id={target.id} overview={overview} />}
         {target.kind === "macro" && <MacroDetail id={target.id} />}
         {target.kind === "event" && <EventDetail event={target.event} />}
+        {target.kind === "filing" && <FilingDetail id={target.id} overview={overview} />}
       </div>
     </div>
   );
@@ -54,6 +56,7 @@ function QuoteDetail({ symbol, label, unit, overview }: { symbol: string; label?
   const rangeChg = range !== "1d" && first && last ? ((last - first) / first) * 100 : null;
   const d = range === "1d" ? dir(q) : rangeChg == null ? "flat" : rangeChg >= 0 ? "up" : "down";
   const stories = (overview?.stories ?? []).filter((s) => s.tickers.includes(symbol));
+  const filings = (overview?.insiders ?? []).filter((i) => i.symbol === symbol);
   const open = useOpenDetail();
   return (
     <>
@@ -90,6 +93,17 @@ function QuoteDetail({ symbol, label, unit, overview }: { symbol: string; label?
             {stories.map((s) => (
               <li key={s.id}><button className="linkish" onClick={() => open({ kind: "story", id: s.id })}>{s.title}</button>
                 <span className="muted small"> · {s.outlets.length} sources · {ago(s.last)}</span></li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {filings.length > 0 && (
+        <section>
+          <h3>Insider and Congress trades</h3>
+          <ul className="d-list">
+            {filings.map((i) => (
+              <li key={i.id}><button className="linkish" onClick={() => open({ kind: "filing", id: i.id })}>{what(i)}: {who(i)}</button>
+                <span className="muted small"> · score {i.score} · {fmtDate(i.trade_date)}</span></li>
             ))}
           </ul>
         </section>
@@ -217,6 +231,71 @@ function EventDetail({ event: e }: { event: CalEvent }) {
       </header>
       {e.detail && <p className="lede">{e.detail}</p>}
       {e.link && <p><a href={e.link} target="_blank" rel="noreferrer">Official release page</a></p>}
+    </>
+  );
+}
+
+function FilingDetail({ id, overview }: { id: string; overview?: Overview }) {
+  const q = useQuery({ queryKey: ["insider", id], queryFn: () => api.insider(id) });
+  const open = useOpenDetail();
+  const i = q.data ?? overview?.insiders.find((x) => x.id === id);
+  if (!i) return <p className="empty">{q.isError ? "This filing has aged out." : "Loading…"}</p>;
+  const quote = findQuote(overview, i.symbol), d = dir(quote);
+  const insider = i.kind === "insider";
+  return (
+    <>
+      <header className="d-head">
+        <div>
+          <p className="kicker">{insider ? "SEC Form 4 · open-market purchase" : `${i.chamber} periodic transaction report`}</p>
+          <h1>{i.company} <span className="muted num">{i.symbol}</span></h1>
+          <p className="muted">{who(i)}</p>
+        </div>
+        <div className="d-price">
+          <span className={`score big-score ${scoreClass(i.score)}`}>{i.score}</span>
+          <span className="muted small">signal score</span>
+        </div>
+      </header>
+      <div className="stats">
+        <Stat k={insider ? "Bought" : i.side === "buy" ? "Bought" : i.side === "sell" ? "Sold" : "Type"} v={insider ? money(i.value) : i.amount} />
+        {insider && <Stat k="Shares" v={compact(i.shares)} />}
+        {insider && <Stat k="Avg price" v={fmtPrice(i.price)} />}
+        {insider && i.stake_change != null && <Stat k="Stake change" v={`+${(i.stake_change * 100).toFixed(0)}%`} />}
+        <Stat k="Trade date" v={fmtDate(i.trade_date)} />
+        <Stat k="Filed" v={`${fmtDate(i.filed)}${i.lag_days != null ? ` (${i.lag_days}d)` : ""}`} />
+        <Stat k="Price now" v={<button className="linkish num" onClick={() => open({ kind: "quote", symbol: i.symbol })}>{fmtPrice(quote?.price)} <span className={d}>{fmtChange(quote)}</span></button>} />
+        {!insider && i.sector && <Stat k="Sector" v={<span className="small">{i.sector}</span>} />}
+      </div>
+      <section>
+        <h3>Why it scored {i.score}</h3>
+        <table className="sources">
+          <tbody>{i.reasons.map((r) => <tr key={r.text}><td>{r.text}</td><td className="num r">+{r.points}</td></tr>)}</tbody>
+        </table>
+      </section>
+      {!insider && (i.committees?.length ?? 0) > 0 && (
+        <section>
+          <h3>Committees</h3>
+          <p className="small">{i.committees!.map((c, n) => <span key={c} className={i.committee_match?.includes(c) ? "accent" : ""}>{n ? " · " : ""}{c}</span>)}</p>
+        </section>
+      )}
+      {i.cluster.length > 0 && (
+        <section>
+          <h3>{insider ? "Other insiders buying" : "Other members, same trade"}</h3>
+          <p>{i.cluster.join(", ")}</p>
+        </section>
+      )}
+      {(i.related?.length ?? 0) > 0 && (
+        <section>
+          <h3>Other activity in {i.symbol}</h3>
+          <ul className="d-list">
+            {i.related!.map((r) => (
+              <li key={r.id}><button className="linkish" onClick={() => open({ kind: "filing", id: r.id })}>{what(r)}: {who(r)}</button>
+                <span className="muted small"> · score {r.score} · {fmtDate(r.trade_date)}</span></li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <p style={{ marginTop: 18 }}><a href={i.url} target="_blank" rel="noreferrer">Open the official filing ↗</a></p>
+      {!insider && <p className="muted small">Members have up to 45 days to report a trade, so this is a disclosure, not a live signal. Amounts are the ranges members report.</p>}
     </>
   );
 }

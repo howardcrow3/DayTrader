@@ -150,3 +150,12 @@ a { color: var(--series); text-decoration: none; } a:hover { text-decoration: un
   .heat { grid-template-columns: repeat(3, 1fr); }
   .stack .stories { max-height: none; }
 }
+
+/* Insiders & Congress */
+.score { display: inline-grid; place-items: center; min-width: 30px; height: 22px; padding: 0 6px; border-radius: 4px; font: 600 12px "JetBrains Mono", monospace; }
+.score.hot { background: var(--accent); color: #111; } .score.warm { background: #5c4a1e; color: var(--accent); } .score.cool { background: var(--neutral); color: var(--text-2); }
+.big-score { min-width: 56px; height: 40px; font-size: 22px; }
+.score-cell { width: 40px; }
+.tag { font-size: 10px; padding: 1px 6px; border-radius: 3px; margin-left: 6px; background: var(--neutral); color: var(--text-2); white-space: nowrap; vertical-align: 1px; }
+.tag.insider { background: #1d3b2c; color: var(--up); } .tag.congress { background: #1d2c47; color: var(--series); }
+.quotes .tag { cursor: pointer; }

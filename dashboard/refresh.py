@@ -11,8 +11,8 @@ from zoneinfo import ZoneInfo
 
 from . import net
 from .db import Store
-from . import stories
-from .sources import alpaca, calendar, fred, live, news, trending, yahoo
+from . import insiders, stories
+from .sources import alpaca, calendar, congress, fred, live, news, sec, trending, yahoo
 
 log = logging.getLogger("dashboard.refresh")
 ET = ZoneInfo("America/New_York")
@@ -41,6 +41,7 @@ class Refresher:
         self.store = store
         self.status: dict[str, dict] = {}
         self._live_cache: dict[str, tuple[float, dict]] = {}
+        self.sec_pacer = sec.Pacer(cfg.get("insiders", {}).get("sec_requests_per_second", 5))
         scfg = cfg.get("stories", {})
         self.summarizer = (
             stories.Summarizer(scfg.get("model", "claude-opus-5-5"), scfg.get("effort", "low"))
@@ -173,6 +174,9 @@ class Refresher:
                 yahoo_list = []
                 errors["trending"] = str(e)[:200]
             mentions: Counter = Counter()
+            for sym, flag in self.store.get("insider_flags", {}).items():
+                if flag["score"] >= self.cfg.get("insiders", {}).get("trending_score", 75):
+                    mentions[sym] += 3  # strong insider or congress activity lifts a stock into the list
             for card in cards:
                 if time.time() - card["last"] > 86400:
                     continue
@@ -201,10 +205,121 @@ class Refresher:
                 self.store.put("trending", ranked)
 
         self.store.prune_news(ncfg.get("keep_days", 7), ncfg.get("max_items", 300))
+        self.rebuild_insiders()
         if errors and len(errors) >= len(ncfg.get("feeds", [])):
             self._fail("news", f"all feeds failed: {errors}")
         else:
             self._ok("news", added=added, errors=errors)
+
+    # insider purchases (SEC Form 4) and congressional trades ------------------
+    def news_tickers(self) -> set[str]:
+        cutoff = time.time() - 86400
+        tickers = {t for c in self.store.get("stories", []) if c["last"] > cutoff for t in c["tickers"]}
+        return tickers | set(self.trending_symbols())
+
+    def rebuild_insiders(self) -> None:
+        icfg = self.cfg.get("insiders", {})
+        news_t = self.news_tickers()
+        buys = insiders.score_insiders(self.store.get("form4_buys", []), news_t, icfg.get("cluster_days", 14))
+        strong_buys = {b["symbol"] for b in buys if b["score"] >= icfg.get("min_score", 50)}
+        trades = insiders.score_congress(
+            self.store.get("congress_trades", []), self.store.get("committees", {}), self.store.get("sectors", {}),
+            icfg.get("committee_sectors", {}), strong_buys, news_t, icfg.get("congress_cluster_days", 30))
+        items = insiders.feed(buys, trades, icfg.get("min_score", 50), icfg.get("max_items", 80))
+        self.store.put("insiders", items)
+        self.store.put("insider_flags", insiders.ticker_flags(items))
+
+    async def _fill_sectors(self, client, ua: str | None, symbols: set[str], ciks: dict[str, int]) -> None:
+        """SIC-based sector per ticker (for committee matching); a few new lookups per run."""
+        sectors: dict = self.store.get("sectors", {})
+        todo = [s for s in symbols if s not in sectors][:40]
+        if not ua or not todo:
+            return
+        if not ciks:
+            try:
+                data = (await sec.get(client, self.sec_pacer, sec.TICKERS_URL, ua)).json()
+                ciks.update(sec.parse_company_tickers(data))
+                self.store.put("ticker_ciks", ciks)
+            except Exception as e:  # noqa: BLE001
+                log.info("company tickers: %s", e)
+                return
+        for sym in todo:
+            cik = ciks.get(sym)
+            if not cik:
+                sectors[sym] = None
+                continue
+            try:
+                sectors[sym] = sec.sic_sector(await sec.fetch_sic(client, self.sec_pacer, ua, cik))
+            except Exception as e:  # noqa: BLE001
+                log.info("SIC %s: %s", sym, e)
+        self.store.put("sectors", sectors)
+
+    async def refresh_form4(self) -> None:
+        icfg = self.cfg.get("insiders", {})
+        ua = os.environ.get("SEC_USER_AGENT")
+        if not ua:
+            self._fail("insiders", "Set SEC_USER_AGENT in .env (your name and email; the SEC requires it)")
+            return
+        seen = set(self.store.get("form4_seen", []))
+        buys = self.store.get("form4_buys", [])
+        known = {b["id"] for b in buys}
+        min_value = icfg.get("min_value", 250_000)
+        checked, errors = 0, 0
+        async with net.client() as c:
+            entries = await sec.fetch_new_filings(c, self.sec_pacer, ua, seen, icfg.get("feed_pages", 5))
+            for e in entries[: icfg.get("max_filings_per_run", 300)]:
+                try:
+                    buy = await sec.fetch_buy(c, self.sec_pacer, ua, e, min_value)
+                    if buy and buy["id"] not in known:
+                        buys.append(buy)
+                        known.add(buy["id"])
+                    seen.add(e["accession"])
+                    checked += 1
+                except Exception as ex:  # noqa: BLE001
+                    errors += 1
+                    log.info("form 4 %s: %s", e["accession"], ex)
+            cutoff = (dt.date.today() - dt.timedelta(days=icfg.get("keep_days", 30))).isoformat()
+            buys = [b for b in buys if b["filed"] >= cutoff]
+            self.store.put("form4_buys", buys)
+            self.store.put("form4_seen", list(seen)[-8000:])
+            await self._fill_sectors(c, ua, {b["symbol"] for b in buys}, self.store.get("ticker_ciks", {}))
+        self.rebuild_insiders()
+        if errors and not checked:
+            self._fail("insiders", f"{errors} Form 4 filings failed to load")
+        else:
+            self._ok("insiders", checked=checked, buys=len(buys))
+
+    async def refresh_congress(self) -> None:
+        icfg = self.cfg.get("insiders", {})
+        key = os.environ.get("FMP_API_KEY")
+        if not key:
+            self._fail("congress", "Set FMP_API_KEY in .env to load House and Senate trades")
+            return
+        trades = {t["id"]: t for t in self.store.get("congress_trades", [])}
+        errors = {}
+        async with net.client() as c:
+            for endpoint, chamber in (("house-latest", "House"), ("senate-latest", "Senate")):
+                try:
+                    rows = await congress.fetch_fmp(c, key, endpoint, icfg.get("congress_pages", 1))
+                    for t in congress.parse_fmp(rows, chamber):
+                        trades.setdefault(t["id"], t)
+                except Exception as e:  # noqa: BLE001
+                    errors[chamber] = str(e)[:200]
+            if time.time() - (self.store.updated_at("committees") or 0) > 86400 or not self.store.get("committees"):
+                try:
+                    self.store.put("committees", await congress.fetch_committees(c))
+                except Exception as e:  # noqa: BLE001
+                    errors["committees"] = str(e)[:200]
+            cutoff = (dt.date.today() - dt.timedelta(days=icfg.get("congress_keep_days", 90))).isoformat()
+            kept = [t for t in trades.values() if t["filed"] >= cutoff]
+            self.store.put("congress_trades", kept)
+            await self._fill_sectors(c, os.environ.get("SEC_USER_AGENT"), {t["symbol"] for t in kept},
+                                     self.store.get("ticker_ciks", {}))
+        self.rebuild_insiders()
+        if len([k for k in errors if k != "committees"]) == 2:
+            self._fail("congress", str(errors))
+        else:
+            self._ok("congress", count=len(kept), errors=errors)
 
     # calendar ----------------------------------------------------------------
     async def refresh_calendar(self) -> None:
@@ -265,8 +380,15 @@ class Refresher:
         def quote_interval():
             return r.get("quotes_market_hours", 60) if market_session() != "closed" else r.get("quotes_off_hours", 900)
 
+        def form4_interval():
+            now = dt.datetime.now(ET)
+            busy = now.weekday() < 5 and 6 <= now.hour < 22  # EDGAR accepts filings 6:00-22:00 ET
+            return r.get("form4", 300) if busy else 3600
+
         await asyncio.gather(
             loop(self.refresh_news, lambda: r.get("news", 300)),
+            loop(self.refresh_form4, form4_interval, first_delay=10),
+            loop(self.refresh_congress, lambda: r.get("congress", 7200), first_delay=20),
             loop(self.refresh_quotes, quote_interval, first_delay=3),  # after trending is known
             loop(self.refresh_macro, lambda: r.get("macro", 21600)),
             loop(self.refresh_calendar, lambda: r.get("calendar", 43200)),
@@ -274,4 +396,5 @@ class Refresher:
 
     async def run_once(self) -> None:
         await self.refresh_news()
-        await asyncio.gather(self.refresh_quotes(), self.refresh_macro(), self.refresh_calendar())
+        await asyncio.gather(self.refresh_quotes(), self.refresh_macro(), self.refresh_calendar(),
+                             self.refresh_form4(), self.refresh_congress())

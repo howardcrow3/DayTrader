@@ -1,0 +1,67 @@
+import { useState } from "react";
+import type { InsiderItem, JobStatus } from "../api";
+import { useOpenDetail } from "../detail";
+import { fmtDate } from "../format";
+import { Panel } from "./Panel";
+
+export function money(v: number | null | undefined): string {
+  if (v == null) return "–";
+  return v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1e3)}K`;
+}
+
+export function scoreClass(s: number): string {
+  return s >= 80 ? "hot" : s >= 65 ? "warm" : "cool";
+}
+
+export function who(i: InsiderItem): string {
+  if (i.kind === "insider") return `${i.who} · ${i.role}`;
+  const seat = i.chamber === "Senate" ? `Sen., ${i.district}` : `Rep., ${i.district}`;
+  return `${i.who} (${seat})${i.owner && i.owner !== "Self" ? ` · ${i.owner.toLowerCase()}` : ""}`;
+}
+
+export function what(i: InsiderItem): string {
+  if (i.kind === "insider") return `Bought ${money(i.value)}`;
+  return `${i.side === "buy" ? "Bought" : i.side === "sell" ? "Sold" : "Exchanged"} ${i.amount}`;
+}
+
+type Tab = "all" | "insider" | "congress";
+
+export function Insiders({ items, status }: { items: InsiderItem[]; status: Record<string, JobStatus> }) {
+  const [tab, setTab] = useState<Tab>("all");
+  const open = useOpenDetail();
+  const rows = items.filter((i) => tab === "all" || i.kind === tab);
+  const setup = [status.insiders, status.congress].filter((s) => s && !s.ok && s.error?.startsWith("Set ")).map((s) => s!.error);
+  return (
+    <Panel title="Insiders & Congress" right={
+      <div className="seg" role="tablist">
+        {(["all", "insider", "congress"] as Tab[]).map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
+            {t === "all" ? "All" : t === "insider" ? "Insider buys" : "Congress"}
+          </button>
+        ))}
+      </div>}>
+      <p className="hint">Open-market insider purchases over $250K and congressional stock trades, scored 0 to 100. Grants, option exercises and 10b5-1 plan trades are filtered out.</p>
+      {setup.map((m) => <p key={m} className="empty warn">{m}</p>)}
+      {rows.length === 0 && !setup.length && <p className="empty">Nothing above the score threshold yet.</p>}
+      <table className="quotes insiders">
+        <tbody>
+          {rows.map((i) => (
+            <tr key={i.id} tabIndex={0} onClick={() => open({ kind: "filing", id: i.id })}
+              onKeyDown={(e) => e.key === "Enter" && open({ kind: "filing", id: i.id })}>
+              <td className="score-cell"><span className={`score ${scoreClass(i.score)}`}>{i.score}</span></td>
+              <th scope="row">
+                <div><span className="sym num">{i.symbol}</span> <span className={`tag ${i.kind}`}>{i.kind === "insider" ? "Form 4" : i.chamber}</span>
+                  {i.cluster.length > 0 && <span className="muted small"> +{i.cluster.length} more</span>}</div>
+                <div className="why">{who(i)}</div>
+              </th>
+              <td className="r">
+                <div className={`small ${i.kind === "congress" && i.side === "sell" ? "down" : "up"}`}>{what(i)}</div>
+                <div className="muted small">{i.trade_date ? fmtDate(i.trade_date) : ""}{i.kind === "congress" && i.lag_days != null ? ` · filed ${i.lag_days}d later` : ""}</div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Panel>
+  );
+}

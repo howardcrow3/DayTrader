@@ -25,7 +25,9 @@ export function Stocks({ trending, watchlist }: { trending: StockItem[]; watchli
               <tr key={r.symbol} onClick={() => open({ kind: "quote", symbol: r.symbol })} tabIndex={0}
                 onKeyDown={(e) => e.key === "Enter" && open({ kind: "quote", symbol: r.symbol })}>
                 <th scope="row">
-                  <div><span className="sym num">{r.symbol}</span>{r.outlets ? <span className="muted small"> {r.outlets} outlets</span> : null}</div>
+                  <div><span className="sym num">{r.symbol}</span>{r.outlets ? <span className="muted small"> {r.outlets} outlets</span> : null}
+                    {r.insider && <span className={`tag ${r.insider.kind}`} title={`Score ${r.insider.score}`}
+                      onClick={(e) => { e.stopPropagation(); open({ kind: "filing", id: r.insider!.id }); }}>{r.insider.label}</span>}</div>
                   <div className="why">{r.headline ?? q?.name ?? ""}</div>
                 </th>
                 <td className="r num">

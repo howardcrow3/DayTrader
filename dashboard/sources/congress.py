@@ -1,0 +1,136 @@
+"""Congressional stock trades from House and Senate periodic transaction reports (PTRs).
+
+The official filings live at the House Clerk (PDFs) and the Senate eFD site (HTML
+behind a terms page). Financial Modeling Prep turns both into structured rows that
+keep the official filing link, so this module reads FMP's house-latest and
+senate-latest endpoints (FMP_API_KEY in .env).
+
+Committee assignments come from the public unitedstates/congress-legislators data.
+Members must file within 45 days of a trade, so these are never real time.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+
+import httpx
+
+FMP_URL = "https://financialmodelingprep.com/stable/{endpoint}?page={page}&limit=100&apikey={key}"
+COMMITTEES_URL = "https://raw.githubusercontent.com/unitedstates/congress-legislators/main/committees-current.yaml"
+MEMBERSHIP_URL = "https://raw.githubusercontent.com/unitedstates/congress-legislators/main/committee-membership-current.yaml"
+
+AMOUNT_RE = re.compile(r"\$?([\d,]+)(?:\s*-\s*\$?([\d,]+))?")
+
+
+def parse_amount(text: str) -> tuple[float | None, float | None]:
+    """'$50,001 - $100,000' -> (50001, 100000); 'Over $50,000,000' -> (50000000, None)."""
+    m = AMOUNT_RE.search(text or "")
+    if not m:
+        return None, None
+    lo = float(m.group(1).replace(",", ""))
+    hi = float(m.group(2).replace(",", "")) if m.group(2) else None
+    if hi is None and "over" not in (text or "").lower():
+        hi = lo
+    return lo, hi
+
+
+def midpoint(lo: float | None, hi: float | None) -> float | None:
+    if lo is None:
+        return None
+    return (lo + hi) / 2 if hi else lo * 1.5
+
+
+def side(kind: str) -> str | None:
+    k = (kind or "").lower()
+    if "purchase" in k or k == "buy":
+        return "buy"
+    if "sale" in k or "sell" in k:
+        return "sell"
+    if "exchange" in k:
+        return "exchange"
+    return None
+
+
+def parse_fmp(rows: list[dict], chamber: str) -> list[dict]:
+    """FMP disclosure rows -> stock trades. Bonds, funds without a ticker, etc. are skipped."""
+    out: dict[str, dict] = {}
+    for r in rows:
+        sym = (r.get("symbol") or "").strip().upper().replace(".", "-")
+        s = side(r.get("type", ""))
+        if not sym or not s or not re.fullmatch(r"[A-Z][A-Z0-9-]{0,6}", sym):
+            continue
+        if r.get("assetType") and not re.search(r"stock|equity|share", r["assetType"], re.I):
+            continue
+        lo, hi = parse_amount(r.get("amount", ""))
+        name = f"{r.get('firstName', '')} {r.get('lastName', '')}".strip() or r.get("office", "")
+        key = "|".join(str(r.get(k, "")) for k in ("senateID", "transactionDate", "symbol", "type", "amount", "owner", "link"))
+        tid = "cg-" + hashlib.sha1(key.encode()).hexdigest()[:12]
+        if tid in out:  # identical rows on one report: separate lots of the same trade
+            out[tid]["lots"] += 1
+            continue
+        out[tid] = {
+            "id": tid,
+            "kind": "congress",
+            "chamber": chamber,
+            "symbol": sym,
+            "company": r.get("assetDescription") or sym,
+            "who": name,
+            "bioguide": r.get("senateID") or None,
+            "district": r.get("district") or "",
+            "owner": r.get("owner") or "Self",
+            "side": s,
+            "type": r.get("type", ""),
+            "amount": r.get("amount", ""),
+            "amount_low": lo,
+            "amount_high": hi,
+            "value": midpoint(lo, hi),
+            "trade_date": (r.get("transactionDate") or "")[:10],
+            "filed": (r.get("disclosureDate") or "")[:10],
+            "url": r.get("link") or "",
+            "comment": r.get("comment") or "",
+            "lots": 1,
+        }
+    return list(out.values())
+
+
+# --- committees -------------------------------------------------------------------------
+def _yaml():
+    import yaml  # pyyaml; only needed for committee matching
+    return yaml
+
+
+def parse_committees(committees_yaml: str, membership_yaml: str) -> dict:
+    """{"members": {bioguide: [committee id, ...]}, "names": {id: name}}; subcommittees fold into their parent."""
+    y = _yaml()
+    names = {c["thomas_id"]: c["name"] for c in y.safe_load(committees_yaml) or [] if c.get("thomas_id")}
+    members: dict[str, set[str]] = {}
+    for cid, people in (y.safe_load(membership_yaml) or {}).items():
+        top = cid[:4]
+        if top not in names:
+            continue
+        for p in people or []:
+            if p.get("bioguide"):
+                members.setdefault(p["bioguide"], set()).add(top)
+    return {"members": {k: sorted(v) for k, v in members.items()}, "names": names}
+
+
+async def fetch_fmp(client: httpx.AsyncClient, key: str, endpoint: str, pages: int = 2) -> list[dict]:
+    rows: list[dict] = []
+    for p in range(pages):
+        r = await client.get(FMP_URL.format(endpoint=endpoint, page=p, key=key))
+        r.raise_for_status()
+        data = r.json()
+        if not isinstance(data, list):
+            raise RuntimeError(str(data)[:200])
+        rows += data
+        if len(data) < 100:
+            break
+    return rows
+
+
+async def fetch_committees(client: httpx.AsyncClient) -> dict:
+    a = await client.get(COMMITTEES_URL)
+    b = await client.get(MEMBERSHIP_URL)
+    a.raise_for_status()
+    b.raise_for_status()
+    return parse_committees(a.text, b.text)

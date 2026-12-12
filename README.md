@@ -44,6 +44,25 @@ just use the lead headline instead of a summary.
 `max_summaries_per_run` caps spend per news refresh, and a story is only
 summarized again when new articles join it.
 
+### Insiders & Congress
+
+- **Company insiders (SEC Form 4).** The server reads EDGAR's latest-filings feed
+  every 5 minutes on weekdays and keeps only open-market purchases (code P) of
+  $250K or more. Stock grants, option exercises, sales, gifts and trades under a
+  Rule 10b5-1 plan are dropped. Set `SEC_USER_AGENT` in `.env` to your name and
+  email: the SEC requires it and blocks anonymous clients.
+- **Congress (House and Senate PTRs).** Read every 2 hours from Financial
+  Modeling Prep, which turns the official House Clerk PDFs and Senate eFD pages
+  into rows with the filing link. Needs `FMP_API_KEY`; about 24 calls a day.
+  Members have up to 45 days to report, so these are disclosures, not live trades.
+- **Score (0-100).** Size, who bought (CEO/CFO beats a director), several
+  insiders or members buying the same stock, a member whose committee oversees
+  the company's sector, insiders and Congress buying the same name, and whether
+  it's in today's news. Each item shows its score breakdown and links to the
+  official filing. Items under `min_score` are hidden; at `trending_score` the
+  ticker joins "In the news". Weights and the committee-to-sector map are in
+  `config.toml`.
+
 ### Live TV
 
 Bloomberg TV is the default. The other channels are free YouTube live streams.
@@ -59,6 +78,8 @@ free embeddable stream, so it isn't listed.
 | `GET /api/news?topic=&source=&symbol=` | stored headlines |
 | `GET /api/chart/{symbol}?range=1d\|5d\|1mo\|6mo\|1y\|5y\|max` | price history for the detail view |
 | `GET /api/story/{id}` | one story with all its source articles |
+| `GET /api/insiders?symbol=&kind=insider\|congress` | scored insider purchases and congressional trades |
+| `GET /api/insider/{id}` | one filing with its score breakdown and other activity in the same stock |
 | `GET /api/macro/{fred_id}` | full history of one indicator |
 | `GET /api/live/{channel}` | current live video for a configured channel |
 | `POST /api/refresh` | run every job once now |
