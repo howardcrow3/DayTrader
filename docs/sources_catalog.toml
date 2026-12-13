@@ -103,7 +103,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "add"
 notes = "Same host as the working press feed, so very likely fine. Fed-speak moves rates."
 
@@ -121,7 +121,7 @@ limits = "n/a"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "add"
 notes = "EC2 probe 2026-12-13: this URL (bls_latest.rss) answers 200, though bls.ics and the old feed path got 403 earlier. BLS blocks some paths, not all. Worth re-adding with a fallback."
 
@@ -175,7 +175,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "add"
 notes = "Fills part of the gap the blocked BLS feed left. EC2 probe 2026-12-13: 200."
 
@@ -193,7 +193,7 @@ limits = "None published"
 format = "RSS / XML"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "maybe"
 notes = "EC2 probe 2026-12-13: 200."
 
@@ -283,7 +283,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "add"
 notes = "Same host as the working FX feed."
 
@@ -319,7 +319,7 @@ limits = "None published"
 format = "RSS 1.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "add"
 notes = "One feed for ECB, BoE, BoJ, Fed and other speakers."
 
@@ -463,7 +463,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "maybe"
 notes = ""
 
@@ -557,7 +557,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "maybe"
 notes = "Same host as the working WSJ Markets feed."
 
@@ -593,7 +593,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "add"
 notes = "Same host as the working MarketWatch feed. Also mw_marketpulse and mw_bulletins."
 
@@ -611,9 +611,27 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "add"
 notes = "Also /economics/news.rss, /politics/news.rss, /technology/news.rss. Not officially documented; may disappear."
+
+[[source]]
+id = "bloomberg_economics"
+name = "Bloomberg Economics"
+area = "financial"
+kind = "rss"
+url = "https://feeds.bloomberg.com/economics/news.rss"
+probe = "https://feeds.bloomberg.com/economics/news.rss"
+covers = "Bloomberg economics headlines (articles paywalled)"
+key = "none"
+key_env = ""
+limits = "None published"
+format = "RSS 2.0"
+aws = "untested"
+checked = ""
+in_dashboard = true
+recommend = "add"
+notes = "Same host and shape as the working markets feed; not probed from AWS yet."
 
 [[source]]
 id = "ft_home"
@@ -629,7 +647,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "maybe"
 notes = ""
 
@@ -845,7 +863,7 @@ limits = "10 requests/second; User-Agent required"
 format = "RSS 2.0"
 aws = "untested"
 checked = ""
-in_dashboard = false
+in_dashboard = true
 recommend = "maybe"
 notes = "Fetch with the same SEC_USER_AGENT as the filings."
 
@@ -863,7 +881,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "maybe"
 notes = "EC2 probe 2026-12-13: 200, despite Seeking Alpha's bot blocking."
 
@@ -881,7 +899,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "maybe"
 notes = "EC2 probe 2026-12-13: 200, despite Cloudflare."
 
@@ -939,7 +957,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "add"
 notes = "Usually server-friendly."
 
@@ -957,7 +975,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "maybe"
 notes = ""
 
@@ -975,7 +993,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "add"
 notes = ""
 
@@ -993,7 +1011,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "maybe"
 notes = "Articles paywalled."
 
@@ -1047,7 +1065,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "maybe"
 notes = ""
 
@@ -1065,7 +1083,7 @@ limits = "None published"
 format = "RSS 1.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "maybe"
 notes = "Matches the DW live TV channel already on the dashboard."
 
@@ -1083,7 +1101,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "maybe"
 notes = ""
 
@@ -1101,7 +1119,7 @@ limits = "None published"
 format = "RSS 2.0"
 aws = "works"
 checked = "2026-12-13"
-in_dashboard = false
+in_dashboard = true
 recommend = "maybe"
 notes = ""
 

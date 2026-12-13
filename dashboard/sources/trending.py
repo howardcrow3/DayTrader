@@ -39,6 +39,61 @@ def rank(yahoo: list[str], mention_counts: dict[str, int], exclude: set[str], li
     return ordered[:limit]
 
 
+GOOGLE_NEWS_URL = "https://news.google.com/rss/search"
+FINNHUB_NEWS_URL = "https://finnhub.io/api/v1/company-news"
+PUBLISHER = re.compile(r"\s+[-|]\s+[^-|]{2,40}$")     # Google appends " - Publisher" to every headline
+
+
+def google_query(symbol: str, company: str | None = None) -> str:
+    """Search words for one stock. The company name keeps a short ticker from matching ordinary words."""
+    return f'"{company}" {symbol} stock' if company else f"{symbol} stock"
+
+
+def tidy_google(items: list[dict], symbol: str, now: float, hours: float = 48, keep: int = 12) -> list[dict]:
+    """Recent items only, publisher moved from the headline into the summary, stamped with the stock."""
+    out = []
+    for i in sorted(items, key=lambda i: -i["published"]):
+        if now - i["published"] > hours * 3600:
+            continue
+        m = PUBLISHER.search(i["title"])
+        publisher = m.group(0).strip(" -|") if m else ""
+        title = i["title"][: m.start()] if m else i["title"]
+        out.append({**i, "title": title, "summary": f"via {publisher}" if publisher else "", "tickers": sorted(set(i["tickers"]) | {symbol})})
+        if len(out) >= keep:
+            break
+    return out
+
+
+async def fetch_google_news(client: httpx.AsyncClient, symbol: str, company: str | None = None) -> bytes:
+    resp = await client.get(GOOGLE_NEWS_URL, params={"q": google_query(symbol, company), "hl": "en-US", "gl": "US", "ceid": "US:en"})
+    resp.raise_for_status()
+    return resp.content
+
+
+def parse_finnhub_news(rows, symbol: str, source: str, topics: dict, now: float, hours: float = 48, keep: int = 12) -> list[dict]:
+    from .news import clean, item_id, tag_topics
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        title, when = clean(r.get("headline"), 300), r.get("datetime")
+        if not title or not isinstance(when, (int, float)) or now - when > hours * 3600:
+            continue
+        summary = clean(r.get("summary"))
+        via = f"via {r['source']}" if r.get("source") else ""
+        out.append({"id": item_id(r.get("url") or "", title), "source": source, "title": title, "link": r.get("url") or "",
+                    "summary": " · ".join(x for x in (via, summary) if x)[:400], "published": min(float(when), now),
+                    "topics": tag_topics(f"{title} {summary}", topics), "tickers": [symbol]})
+    out.sort(key=lambda i: -i["published"])
+    return out[:keep]
+
+
+async def fetch_finnhub_news(client: httpx.AsyncClient, symbol: str, token: str, today, days: int = 3):
+    import datetime as dt
+    resp = await client.get(FINNHUB_NEWS_URL, params={"symbol": symbol, "from": (today - dt.timedelta(days=days)).isoformat(),
+                                                      "to": today.isoformat(), "token": token})
+    resp.raise_for_status()
+    return resp.json()
+
+
 async def fetch_trending(client: httpx.AsyncClient, count: int = 25) -> list[str]:
     resp = await client.get(TRENDING_URL, params={"count": count})
     resp.raise_for_status()

@@ -203,6 +203,40 @@ class Refresher:
         await self.refresh_market_fallback()
 
     # news + trending ---------------------------------------------------------
+    async def ticker_headlines(self, client, top: list[str], tcfg: dict, topics: dict, errors: dict) -> int:
+        """Per-stock headlines for the top names in the news plus a few watchlist names in turn, from Google
+        News search and Finnhub company news. Yahoo's own per-stock feed refuses cloud servers."""
+        every = float(tcfg.get("headlines_every_minutes", 15)) * 60
+        if time.time() - (self.store.get("headline_at") or 0) < every:      # a search per stock is a lot to ask every few minutes
+            return 0
+        self.store.put("headline_at", time.time())
+        watch = self.cfg["quotes"].get("watchlist", [])
+        n = int(tcfg.get("watchlist_per_run", 2))
+        turn = self.store.get("headline_turn", 0)
+        mine = [watch[(turn + i) % len(watch)] for i in range(min(n, len(watch)))] if watch else []
+        if mine:
+            self.store.put("headline_turn", (turn + n) % len(watch))
+        symbols = [s for s in dict.fromkeys(top + mine) if not trending.NOT_A_STOCK.search(s)]
+        names = {v: k for k, v in {**stories.COMPANIES, **self.cfg.get("stories", {}).get("companies", {})}.items()}   # ticker -> a name for it
+        token, now, added = os.environ.get("FINNHUB_API_KEY"), time.time(), 0
+        failed: dict[str, str] = {}
+        for sym in symbols:
+            if tcfg.get("google_news", True) and "google" not in failed:
+                try:
+                    raw = news.parse_feed(await trending.fetch_google_news(client, sym, names.get(sym)), stories.GOOGLE_NEWS, topics, now)
+                    added += self.store.add_news(trending.tidy_google(raw, sym, now))
+                except Exception as e:  # noqa: BLE001
+                    failed["google"] = f"{type(e).__name__}: {e}"[:160]      # refused once: leave it alone until the next run
+            if tcfg.get("finnhub_news", True) and token and "finnhub" not in failed:
+                try:
+                    rows = await trending.fetch_finnhub_news(client, sym, token, dt.date.today())
+                    added += self.store.add_news(trending.parse_finnhub_news(rows, sym, stories.FINNHUB_NEWS, topics, now))
+                except Exception as e:  # noqa: BLE001
+                    failed["finnhub"] = re.sub(r"token=[^&\s'\"]+", "token=REDACTED", f"{type(e).__name__}: {e}")[:160]
+        for k, v in failed.items():
+            errors[f"headlines:{k}"] = v
+        return added
+
     async def refresh_news(self) -> None:
         ncfg = self.cfg["news"]
         topics = ncfg.get("topics", {})
@@ -245,7 +279,7 @@ class Refresher:
             for card in cards:
                 if time.time() - card["last"] > 86400:
                     continue
-                outlets = len([o for o in card["outlets"] if o != TICKER_NEWS])
+                outlets = len([o for o in card["outlets"] if o not in stories.TICKER_FEEDS])
                 for t in card["tickers"]:
                     mentions[t] += outlets
             exclude = set(self.cfg["quotes"].get("watchlist", []))
@@ -260,6 +294,7 @@ class Refresher:
                     added += self.store.add_news(items)
                 except Exception as e:  # noqa: BLE001
                     errors[f"headlines:{t['symbol']}"] = str(e)[:200]
+            added += await self.ticker_headlines(c, [t["symbol"] for t in ranked[: tcfg.get("headlines_for_top", 6)]], tcfg, topics, errors)
             for t in ranked:
                 top = next((card for card in cards if t["symbol"] in card["tickers"]), None)
                 t["headline"] = top["title"] if top else None
