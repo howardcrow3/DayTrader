@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from fastapi import Request, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import net
@@ -19,6 +19,11 @@ from .refresh import Refresher, market_session
 from .sources import fred, tiingo, yahoo
 
 STATIC = Path(__file__).parent / "static"
+WELCOME = Path(__file__).parent / "welcome.html"
+
+
+def render_welcome(proxy_prefix: str = "/oauth2", redirect: str = "/") -> str:
+    return WELCOME.read_text().replace("{{.ProxyPrefix}}", proxy_prefix).replace("{{.Redirect}}", redirect)
 log = logging.getLogger("dashboard")
 
 
@@ -184,6 +189,12 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
     @app.get("/")
     def index():
         return FileResponse(STATIC / "index.html")
+
+    @app.get("/welcome", response_class=HTMLResponse)
+    def welcome():
+        """The pre-sign-in page. On the hosted site oauth2-proxy shows it to anyone not signed in; this route
+        is a local preview, with the template's two fields filled in the way oauth2-proxy fills them."""
+        return render_welcome()
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app
