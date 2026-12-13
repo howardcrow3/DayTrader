@@ -121,7 +121,7 @@ export default function WorldMap() {
     const c = picked?.startsWith("country:") ? countries.find((x) => `country:${x.id}` === picked) : undefined;
     if (c && m && data) {
       const p = new maplibregl.Popup({ closeButton: true, maxWidth: "300px", offset: 8 }).setLngLat([c.lon, c.lat]).setHTML(
-        `<strong>${esc(c.name)}</strong><div>${c.count} headline${c.count === 1 ? "" : "s"} in 24 hours${c.ratio ? ` · ${c.ratio}× the usual` : c.usual < 0.5 ? " · new this week" : ""}</div>` +
+        `<strong>${esc(c.name)}</strong><div>${c.count} headline${c.count === 1 ? "" : "s"} in 24 hours${c.ratio ? ` · ${c.ratio}× the usual` : c.usual === 0 ? " · new this week" : " · rarely in the news"}</div>` +
         `<ul>${c.headlines.map((h) => `<li>${h.link ? `<a href="${esc(h.link)}" target="_blank" rel="noopener">${esc(h.title)}</a>` : esc(h.title)}<span> ${esc(h.source ?? "")} · ${ago(h.published, data.now)}</span></li>`).join("")}</ul>`).addTo(m);
       p.on("close", () => setPicked((cur) => (cur === picked ? null : cur)));
       popup.current = p;
@@ -175,7 +175,7 @@ export default function WorldMap() {
                 <button className={picked === `country:${c.id}` ? "on" : ""} onClick={() => setPicked(`country:${c.id}`)}>
                   <span className="dot sq" style={{ background: "#f5b041" }} />
                   <span className="what">{c.name}<span className="small muted"> {c.headlines[0]?.title}</span></span>
-                  <span className="small nowrap num muted" title={c.ratio ? `${c.ratio} times its usual daily count` : "Not mentioned earlier this week"}>{c.count}{c.ratio && c.ratio >= 2 ? ` · ${c.ratio}×` : ""}</span>
+                  <span className="small nowrap num muted" title={c.ratio ? `${c.ratio} times its usual daily count` : c.usual === 0 ? "Not mentioned earlier this week" : "Rarely mentioned this week"}>{c.count}{c.ratio && c.ratio >= 2 ? ` · ${c.ratio}×` : ""}</span>
                 </button>
               </li>))}
           </ol>

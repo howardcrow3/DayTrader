@@ -51,15 +51,23 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
 
     def with_fallback(quotes: dict, symbol: str) -> dict | None:
         q = quotes.get(symbol)
+        # A cached quote for a symbol the last refresh could not fetch is old, whether or not it was flagged.
+        last = store.get("status", {}).get("quotes", {})
+        missed = symbol in last.get("errors", {}) or symbol in last.get("covered", [])
+        if q and missed and not q.get("stale"):
+            q = {**q, "stale": True}
         if q and not q.get("stale"):
             return q
         fb = store.get("market_fallback", {}).get(symbol)
-        if fb or q:
-            return fb or q
+        if fb:
+            return fb
         # Nothing free quotes this index or future from a server: show the fund that tracks it, and say so.
+        # A fresh fund quote beats a stale copy of the real thing left over from before Yahoo refused.
         market = next((m for m in cfg["markets"] if m["symbol"] == symbol), None)
         via = quotes.get(market["proxy"]) if market and market.get("proxy") else None
-        return {**via, "symbol": symbol, "proxy": market["proxy"]} if via and not via.get("stale") else None
+        if via and not via.get("stale"):
+            return {**via, "symbol": symbol, "proxy": market["proxy"]}
+        return q
 
     @app.get("/api/overview")
     def overview():

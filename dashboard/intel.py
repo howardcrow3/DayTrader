@@ -8,6 +8,7 @@ fresh, stale, failing or waiting for a key. Scoring functions are pure and teste
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import datetime as dt
 import logging
 import os
@@ -374,6 +375,9 @@ PROBE = [
 ]
 
 
+PROBE_SIGNATURE = hashlib.sha1(repr(PROBE).encode()).hexdigest()[:12]
+
+
 async def probe_one(client, name: str, url: str, phase: str, opts: dict | None = None) -> dict:
     opts = opts or {}
     t0 = time.time()
@@ -505,6 +509,8 @@ class Intel:
 
     def due(self, job: Job, now: float) -> bool:
         m = self.meta.get(job.name, {})
+        if job.name == "probe" and m.get("ok") and (self.data("probe") or {}).get("list") != PROBE_SIGNATURE:
+            return True  # the list of hosts changed with an update: yesterday's answers describe the old list
         last = max(m.get("at") or 0, m.get("error_at") or 0, m.get("checked") or 0)
         wait = job.every if m.get("ok") else min(job.every, 900)  # retry failures sooner, at most every 15 minutes
         return now - last >= wait
@@ -585,7 +591,7 @@ class Intel:
         async with net.client(timeout=20) as c:
             for entry in PROBE:
                 rows.append(await probe_one(c, *entry))
-        return {"at": time.time(), "rows": rows}
+        return {"at": time.time(), "rows": rows, "list": PROBE_SIGNATURE}
 
     async def job_curve(self) -> dict:
         async with net.client(timeout=90) as c:

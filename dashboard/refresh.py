@@ -130,7 +130,8 @@ class Refresher:
         self.store.put("quotes", quotes)
         # A strip symbol Yahoo refused is not a fault when FRED already fills its tile: report it as covered.
         fallback = self.store.get("market_fallback", {})
-        covered = sorted(s for s in errors if s in fallback)
+        proxy = {m["symbol"]: m["proxy"] for m in markets if m.get("proxy")}
+        covered = sorted(s for s in errors if s in fallback or (quotes.get(proxy.get(s)) and not quotes[proxy[s]].get("stale")))
         if errors and len(errors) >= len(set(yahoo_syms + stock_syms)):
             self._fail("quotes", f"all quote requests failed, e.g. {next(iter(errors.values()))}")
         else:
