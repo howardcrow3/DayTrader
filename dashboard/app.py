@@ -54,7 +54,12 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         if q and not q.get("stale"):
             return q
         fb = store.get("market_fallback", {}).get(symbol)
-        return fb or q
+        if fb or q:
+            return fb or q
+        # Nothing free quotes this index or future from a server: show the fund that tracks it, and say so.
+        market = next((m for m in cfg["markets"] if m["symbol"] == symbol), None)
+        via = quotes.get(market["proxy"]) if market and market.get("proxy") else None
+        return {**via, "symbol": symbol, "proxy": market["proxy"]} if via and not via.get("stale") else None
 
     @app.get("/api/overview")
     def overview():

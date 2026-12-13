@@ -324,33 +324,9 @@ async def fetch_kalshi(client: httpx.AsyncClient, limit: int = 20, pages: int = 
     return rows
 
 
-# --- Stooq: keyless daily bars, for index tiles no other free source covers -----------------
+# Stooq used to serve keyless daily CSVs; since 2026 it answers automated requests with a gate page.
+# The reachability check keeps watching it in case that changes.
 STOOQ_DAILY = "https://stooq.com/q/d/l/"
-
-
-def parse_stooq(text: str) -> list[tuple[str, float]]:
-    """Daily CSV (Date,Open,High,Low,Close,Volume) -> oldest-first [(date, close)]. Stooq answers
-    "No data" or an HTML page instead of an error status, and both parse to []."""
-    lines = [ln.split(",") for ln in text.strip().splitlines()]
-    if not lines or [c.strip().lower() for c in lines[0][:5]] != ["date", "open", "high", "low", "close"]:
-        return []
-    out = []
-    for row in lines[1:]:
-        close = _num(row[4]) if len(row) >= 5 else None
-        if close is not None and re.fullmatch(r"\d{4}-\d{2}-\d{2}", row[0]):
-            out.append((row[0], close))
-    return sorted(out)
-
-
-async def fetch_stooq(client: httpx.AsyncClient, symbol: str, days: int = 14) -> list[tuple[str, float]]:
-    today = dt.date.today()
-    r = await client.get(STOOQ_DAILY, params={"s": symbol.lower(), "i": "d", "d1": f"{today - dt.timedelta(days=days):%Y%m%d}",
-                                              "d2": f"{today:%Y%m%d}"})
-    r.raise_for_status()
-    rows = parse_stooq(r.text)
-    if len(rows) < 2:
-        raise ValueError(f"Stooq had no daily bars for {symbol}: {r.text[:60]!r}")
-    return rows
 
 
 # --- SEC 8-K "current report" filings -----------------------------------------------------

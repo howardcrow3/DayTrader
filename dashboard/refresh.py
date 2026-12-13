@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from . import net
 from .db import Store
 from . import insiders, intel, stories
-from .sources import alpaca, calendar, gauges, tiingo, congress, fred, live, news, polymarket, sec, trending, yahoo
+from .sources import alpaca, calendar, tiingo, congress, fred, live, news, polymarket, sec, trending, yahoo
 
 log = logging.getLogger("dashboard.refresh")
 ET = ZoneInfo("America/New_York")
@@ -123,22 +123,25 @@ class Refresher:
             if sym in old and sym not in quotes:
                 quotes[sym] = {**old[sym], "stale": True}
         self.store.put("quotes", quotes)
+        # A strip symbol Yahoo refused is not a fault when FRED already fills its tile: report it as covered.
+        fallback = self.store.get("market_fallback", {})
+        covered = sorted(s for s in errors if s in fallback)
         if errors and len(errors) >= len(set(yahoo_syms + stock_syms)):
             self._fail("quotes", f"all quote requests failed, e.g. {next(iter(errors.values()))}")
         else:
-            self._ok("quotes", count=len(quotes), errors=errors)
+            self._ok("quotes", count=len(quotes), errors={s: e for s, e in errors.items() if s not in covered}, covered=covered)
 
-    # market fallback from FRED, or Stooq where FRED has no series (end of day) ----------------------------------
+    # market fallback from FRED (end of day) ----------------------------------
     async def refresh_market_fallback(self) -> None:
         start = (dt.date.today() - dt.timedelta(days=MARKET_FRED_START_DAYS)).isoformat()
         out = {}
         async with net.client(timeout=90) as c:  # FRED can take 10-20s from cloud servers
             for m in self.cfg["markets"]:
-                source = "fred" if m.get("fred") else "stooq" if m.get("stooq") else None
+                source = "fred" if m.get("fred") else None
                 if not source:
                     continue
                 try:
-                    obs = await (fred.fetch_series(c, m["fred"], start) if source == "fred" else gauges.fetch_stooq(c, m["stooq"]))
+                    obs = await fred.fetch_series(c, m["fred"], start)
                     if len(obs) >= 2:
                         (d0, prev), (d1, last) = obs[-2], obs[-1]
                         out[m["symbol"]] = {

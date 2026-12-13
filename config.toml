@@ -32,8 +32,7 @@ fred = "SP500"
 [[markets]]
 label = "S&P futures"
 symbol = "ES=F"
-stooq = "es.f"       # daily bars from stooq.com when Yahoo is unavailable
-proxy = "SPY"         # ETF used for the chart when Yahoo is unavailable
+proxy = "SPY"         # ETF shown on the tile and chart when Yahoo is unavailable
 
 [[markets]]
 label = "Nasdaq"
@@ -48,7 +47,6 @@ fred = "DJIA"
 [[markets]]
 label = "Russell 2000"
 symbol = "^RUT"
-stooq = "^rut"
 proxy = "IWM"         # ETF used for the chart when Yahoo is unavailable
 
 [[markets]]
@@ -71,7 +69,6 @@ unit = "%"
 [[markets]]
 label = "Dollar index"
 symbol = "DX-Y.NYB"
-stooq = "dx.f"
 proxy = "UUP"         # ETF used for the chart when Yahoo is unavailable
 
 [[markets]]
@@ -327,7 +324,7 @@ max_summaries_per_run = 8
 # iCalendar feeds of official release schedules.
 ics_feeds = [
   # fallback: a saved copy used when the site refuses the request (BLS blocks cloud servers).
-  # Refresh it once a year: curl -o data_static/bls.ics https://www.bls.gov/schedule/news_release/bls.ics
+  # The saved copy covers through June 2027 (transcribed from bls.gov/schedule); extend it when BLS posts later months.
   { name = "BLS", url = "https://www.bls.gov/schedule/news_release/bls.ics", fallback = "data_static/bls.ics" },
 ]
 # Only BLS releases whose title contains one of these are shown (empty list = all).
