@@ -149,6 +149,18 @@ def test_tiles_nothing_else_quotes_show_the_fund_that_tracks_them(tmp_path):
     assert tiles["^GSPC"]["source"] == "fred" and "proxy" not in tiles["^GSPC"]  # a real series always wins
     assert tiles["^RUT"] is None  # a stale fund quote is not passed off as the index
     assert tiles["DX-Y.NYB"] is None
+    # seen live: an old Yahoo value marked stale sat in the cache and hid the fresh fund quote
+    store.put("quotes", {**store.get("quotes"), "ES=F": {"symbol": "ES=F", "price": 6000.0, "stale": True},
+                         "GC=F": {"symbol": "GC=F", "price": 3743.7, "stale": True}})
+    tiles = {m["symbol"]: m["quote"] for m in TestClient(create_app(cfg, store, background=False)).get("/api/overview").json()["markets"]}
+    assert tiles["ES=F"]["proxy"] == "SPY" and tiles["ES=F"]["price"] == 601.2
+    assert tiles["GC=F"]["price"] == 3743.7 and tiles["GC=F"]["stale"]  # no fund quote yet: the old value, marked stale
+    # also seen live: the old value was in the cache without the stale flag while the refresh reported the symbol missed
+    store.put("quotes", {**store.get("quotes"), "GC=F": {"symbol": "GC=F", "price": 3743.7},
+                         "GLD": {"symbol": "GLD", "price": 345.0, "change_pct": -0.2}})
+    store.put("status", {"quotes": {"ok": True, "errors": {"GC=F": "HTTPStatusError: 429"}, "covered": ["ES=F"]}})
+    tiles = {m["symbol"]: m["quote"] for m in TestClient(create_app(cfg, store, background=False)).get("/api/overview").json()["markets"]}
+    assert tiles["GC=F"]["proxy"] == "GLD" and tiles["GC=F"]["price"] == 345.0
 
 
 def test_saved_bls_schedule_feeds_the_calendar_when_the_site_refuses(tmp_path, monkeypatch):

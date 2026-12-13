@@ -357,3 +357,37 @@ def test_yahoo_errors_for_tiles_a_fallback_fills_are_reported_as_covered(tmp_pat
     status = store.get("status")["quotes"]
     assert status.get("covered") == ["^GSPC", "^VIX"]
     assert status["ok"] and "^GSPC" not in status["errors"] and "^RUT" in status["errors"]  # nothing fills ^RUT here
+
+
+def test_yahoo_errors_for_tiles_shown_through_a_fund_are_covered_too(tmp_path, monkeypatch):
+    from dashboard import refresh
+    from dashboard.config import load_config
+
+    async def refused(client, symbols):
+        index = [s for s in symbols if s.startswith("^") or "=" in s]
+        return {s: {"symbol": s, "price": 1.0} for s in symbols if s not in index}, {s: "429 Too Many Requests" for s in index}
+
+    monkeypatch.setattr(refresh.yahoo, "fetch_quotes", refused)
+    monkeypatch.delenv("TIINGO_API_KEY", raising=False)
+    monkeypatch.delenv("ALPACA_API_KEY", raising=False)
+    cfg = load_config()
+    cfg["quotes"]["watchlist"] = ["SPY", "IWM"]  # the funds behind S&P futures and the Russell 2000
+    store = Store(tmp_path / "t.db")
+    asyncio.run(refresh.Refresher(cfg, store).refresh_quotes())
+    status = store.get("status")["quotes"]
+    assert {"ES=F", "^RUT"} <= set(status["covered"]) and "ES=F" not in status["errors"]
+    assert "GC=F" in status["errors"]  # GLD was not quoted, so gold really is missing
+
+
+def test_probe_reruns_when_the_host_list_changes(tmp_path, monkeypatch):
+    store = Store(tmp_path / "t.db")
+    runner = intel.Intel({"quotes": {}, "markets": []}, store)
+    probe = next(j for j in runner.jobs if j.name == "probe")
+    now = time.time()
+    runner.meta["probe"] = {"ok": True, "at": now}
+    store.put("intel:probe", {"at": now, "rows": [], "list": intel.PROBE_SIGNATURE})
+    assert not runner.due(probe, now + 60)             # same list, checked a minute ago
+    store.put("intel:probe", {"at": now, "rows": []})  # written by a version before the list was signed
+    assert runner.due(probe, now + 60)
+    store.put("intel:probe", {"at": now, "rows": [], "list": "an-older-list"})
+    assert runner.due(probe, now + 60)
