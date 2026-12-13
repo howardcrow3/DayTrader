@@ -105,3 +105,37 @@ def test_the_brief_leads_with_markets_before_prediction_odds():
     assert out["headline"] == "Fear and greed at 15: extreme fear" and out["headline_kind"] == "gauge"
     only = brief.build([], [], {}.get, [], [], rows[:1], set(), 1_800_000_000)
     assert only["headline"] == "Odds moved 30 points"
+
+
+def test_yahoo_extras_failing_do_not_mark_the_news_as_failing(tmp_path, monkeypatch):
+    """Seen live: trending plus six per-stock headline feeds (all Yahoo, all refused) made seven errors, as many as there
+    are news feeds, and the header said news was failing although every feed had answered."""
+    cfg = load_config()
+    names = [f["name"] for f in cfg["news"]["feeds"]]
+
+    async def feed(client, f, topics):
+        return [{"id": f"{f['name']}-{i}", "source": f["name"], "title": f"NVDA and AMD and TSLA rally {i} $NVDA $AMD $TSLA $AAPL $MSFT $META",
+                 "link": None, "summary": "", "published": __import__("time").time() - 60 * i, "topics": [], "tickers": ["NVDA", "AMD", "TSLA", "AAPL", "MSFT", "META"]}
+                for i in range(2)]
+
+    async def refused(*a, **k):
+        raise httpx.HTTPStatusError("429", request=httpx.Request("GET", "https://query1.finance.yahoo.com"), response=httpx.Response(429))
+
+    monkeypatch.setattr(refresh.news, "fetch_feed", feed)
+    monkeypatch.setattr(refresh.trending, "fetch_trending", refused)
+    monkeypatch.setattr(refresh.trending, "fetch_headlines", refused)
+    cfg["quotes"]["watchlist"] = []
+    cfg["stories"]["summaries"] = False
+    store = Store(tmp_path / "t.db")
+    r = refresh.Refresher(cfg, store)
+    asyncio.run(r.refresh_news())
+    status = store.get("status")["news"]
+    assert len(status["errors"]) >= len(names) and "trending" in status["errors"]   # the case that used to trip it
+    assert status["ok"] is True and status["added"] > 0
+
+    async def dead(client, f, topics):
+        raise httpx.ConnectError("no route")
+
+    monkeypatch.setattr(refresh.news, "fetch_feed", dead)
+    asyncio.run(r.refresh_news())
+    assert store.get("status")["news"]["ok"] is False                               # every real feed down is still a failure
