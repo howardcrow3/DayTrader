@@ -35,7 +35,7 @@ Claude Code is denied edits to `gates.toml`, `gates.py`, `stats.py` and
 
 | What | Source | Store key |
 | --- | --- | --- |
-| Daily bars since 2016, split/dividend adjusted | Alpaca Basic plan | `bars/alpaca/<year>.parquet` |
+| Daily bars since 2016, split/dividend adjusted, listed exchanges only | Alpaca Basic plan | `bars/alpaca/<year>/p<nnnn>.parquet` |
 | Bars for delisted names Alpaca lacks (unadjusted) | DoltHub post-no-preference/stocks | `bars/dolthub/fill.parquet` |
 | Insider open-market buys since 2016 | SEC Form 3/4/5 quarterly data sets | `events/insider_buys/<y>q<q>.parquet` |
 | Ledger and summary | the backtester | `ledger/ledger.json`, `ledger/summary.md` |

@@ -190,7 +190,7 @@ def _seed_store(store: Store, close: pd.DataFrame):
         long[c] = long["close"]
     long["volume"] = 1e6
     for year, part in long.groupby(long["date"].str[:4]):
-        store.put_frame(f"bars/alpaca/{year}.parquet", part[alpaca_bars.COLUMNS])
+        data.write_part(store, int(year), "p0000", part[alpaca_bars.COLUMNS])
 
 
 def test_runner_records_trials_once(tmp_path):
@@ -269,3 +269,29 @@ def test_alpaca_skips_bad_symbols_in_a_rejected_batch():
     assert sorted(df["symbol"]) == ["AAA", "CCC", "DDD"]
     assert all("0029900E0" not in a for a in asked)  # CUSIP-like ids never sent
     assert not alpaca_bars.valid("0029900E0") and alpaca_bars.valid("BRK.B")
+
+
+def test_backfill_writes_parts_for_listed_symbols_and_resumes(tmp_path, monkeypatch):
+    store = Store(tmp_path / "s")
+    monkeypatch.setattr(data, "PART_SYMBOLS", 2)
+    store.put_frame("universe/assets.parquet", pd.DataFrame({
+        "symbol": ["AAA", "BBB", "CCC", "OTCX"], "name": "", "exchange": ["NYSE", "NASDAQ", "ARCA", "OTC"],
+        "status": "active", "tradable": True}))
+    calls = []
+
+    class FakeClient:
+        def bars(self, symbols, start, end):
+            calls.append(tuple(symbols))
+            return pd.DataFrame({"date": [start] * len(symbols), "symbol": symbols, "open": 1.0, "high": 1.0,
+                                 "low": 1.0, "close": 1.0, "volume": 1.0})
+
+    import datetime as dt
+    today = dt.date(2017, 3, 1)
+    assert data.backfill(store, FakeClient(), "2016-01-01", today) == [2016, 2017]
+    assert all("OTCX" not in c for c in calls)
+    assert data.bar_keys(store, 2016) == ["bars/alpaca/2016/p0000.parquet", "bars/alpaca/2016/p0001.parquet"]
+    calls.clear()
+    assert data.backfill(store, FakeClient(), "2016-01-01", today) == []  # resumes: nothing to do
+    assert calls == []
+    bars = data.read_bars(store, range(2016, 2018), ["AAA", "CCC"])
+    assert sorted(bars["symbol"].unique()) == ["AAA", "CCC"]

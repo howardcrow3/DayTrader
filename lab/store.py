@@ -97,9 +97,9 @@ class Store:
         df.to_parquet(buf, index=False)
         self.put_bytes(key, buf.getvalue())
 
-    def get_frame(self, key: str) -> pd.DataFrame | None:
+    def get_frame(self, key: str, columns: list[str] | None = None) -> pd.DataFrame | None:
         data = self.get_bytes(key)
-        return None if data is None else pd.read_parquet(io.BytesIO(data))
+        return None if data is None else pd.read_parquet(io.BytesIO(data), columns=columns)
 
     def put_json(self, key: str, obj) -> None:
         self.put_bytes(key, json.dumps(obj, indent=1, default=str).encode())

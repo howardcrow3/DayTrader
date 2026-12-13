@@ -66,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
         print(runner.write_summary(store))
     elif cmd == "nightly":
         client = alpaca()
-        data.backfill(store, client, s.history_start, redo_current=False)  # no-op once history is stored
+        data.backfill(store, client, s.history_start)  # no-op once history is stored
         data.update_recent(store, client)
         data.update_insider_events(store, s.sec_user_agent, int(s.history_start[:4]))
         fill()
