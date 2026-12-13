@@ -29,11 +29,12 @@ python3 -m venv /opt/lab/.venv
 /opt/lab/.venv/bin/pip install -q --upgrade pip
 /opt/lab/.venv/bin/pip install -q -r /opt/lab/lab/requirements.txt
 
-if [ ! -f /opt/lab/.env ]; then
-  touch /opt/lab/.env
-  if [ -f /opt/daytrader/.env ]; then
-    grep -E '^(ALPACA_KEY_ID|ALPACA_SECRET_KEY|SEC_USER_AGENT)=' /opt/daytrader/.env >> /opt/lab/.env || true
-  fi
+# Alpaca keys and SEC_USER_AGENT always follow the dashboard's .env, so
+# re-running this after push-secrets.sh picks up new keys.
+touch /opt/lab/.env
+if [ -f /opt/daytrader/.env ]; then
+  sed -i -E '/^(ALPACA_KEY_ID|ALPACA_SECRET_KEY|SEC_USER_AGENT)=/d' /opt/lab/.env
+  grep -E '^(ALPACA_KEY_ID|ALPACA_SECRET_KEY|SEC_USER_AGENT)=' /opt/daytrader/.env >> /opt/lab/.env || true
 fi
 if [ -n "$BUCKET" ]; then
   sed -i '/^LAB_S3_BUCKET=/d' /opt/lab/.env
