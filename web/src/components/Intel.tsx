@@ -372,11 +372,11 @@ export function Events({ data }: { data?: IntelData }) {
   const body: ReactNode =
     tab === "predictions" ? (
       <>
-        <p className="hint">Polymarket's most-traded open questions in the last 24 hours, sports and entertainment left out.</p>
+        <p className="hint">The most-traded open questions on Polymarket and Kalshi in the last 24 hours, sports and entertainment left out.</p>
         <table className="quotes">
           <tbody>{(data?.predictions ?? []).map((p) => (
             <tr key={p.id} onClick={() => window.open(p.url, "_blank", "noopener")}>
-              <th scope="row">{p.title}<div className="why">{p.markets > 1 ? `Leading: ${p.lead.question}` : p.lead.outcome}{p.end ? ` · ends ${fmtDate(p.end)}` : ""}</div></th>
+              <th scope="row">{p.title}<div className="why">{p.markets > 1 ? `Leading: ${p.lead.question}` : p.lead.outcome}{p.end ? ` · ends ${fmtDate(p.end)}` : ""}{p.source ? ` · ${p.source}` : ""}</div></th>
               <td className="r num"><div>{Math.round(p.lead.yes * 100)}%</div>
                 <div className={`small ${cls(p.lead.chg_1d)}`}>{p.lead.chg_1d == null ? "" : `${p.lead.chg_1d >= 0 ? "+" : ""}${(p.lead.chg_1d * 100).toFixed(0)} pt`}</div></td>
               <td className="r num small muted">{usd(p.volume_24h)}</td>

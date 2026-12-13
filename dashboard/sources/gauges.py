@@ -247,7 +247,7 @@ def parse_events(payload: list, limit: int = 30) -> list[dict]:
             continue
         out.append({"id": str(e.get("id")), "title": e["title"], "url": f"https://polymarket.com/event/{e.get('slug')}",
                     "volume_24h": _num(e.get("volume24hr")) or best["volume_24h"], "volume": _num(e.get("volume")),
-                    "end": (e.get("endDate") or "")[:10] or None, "markets": len(markets), "lead": best,
+                    "end": (e.get("endDate") or "")[:10] or None, "markets": len(markets), "lead": best, "source": "Polymarket",
                     "tags": sorted(t for t in tags if t)[:4]})
     out.sort(key=lambda r: -(r["volume_24h"] or 0))
     return out[:limit]
@@ -258,6 +258,99 @@ async def fetch_events(client: httpx.AsyncClient, limit: int = 30) -> list[dict]
                                                "ascending": "false", "limit": 100})
     r.raise_for_status()
     return parse_events(r.json(), limit)
+
+
+# --- Kalshi: open events (public market data, no key) --------------------------------------
+KALSHI = "https://external-api.kalshi.com/trade-api/v2"
+KALSHI_SKIP = {"sports", "entertainment", "culture", "mentions"}
+# Kalshi no longer reliably labels an event's category, so sports series are also caught by ticker.
+KALSHI_SPORT = re.compile(r"^KX(NFL|NBA|WNBA|MLB|NHL|NCAA|MLS|EPL|UFC|ATP|WTA|PGA|F1|NASCAR|SOCCER|TENNIS|GOLF|CFB|CBB|"
+                          r"UCL|LALIGA|SERIEA|BUNDES|LIGUE|BOXING|CRICKET|ESPORT|MVE|MULTIGAME)", re.I)
+
+
+def parse_kalshi(payload: dict) -> list[dict]:
+    """One page of Kalshi events with nested markets -> rows shaped like parse_events' rows.
+    Volumes are contracts, each worth at most $1, so they sit on roughly the same scale as dollars."""
+    out = []
+    for e in payload.get("events") or []:
+        series = e.get("series_ticker") or ""
+        if not e.get("title") or (e.get("category") or "").lower() in KALSHI_SKIP or KALSHI_SPORT.match(series):
+            continue
+        markets = [m for m in e.get("markets") or [] if m.get("status") in (None, "active", "open")]
+        best, total = None, 0.0
+        for m in markets:
+            vol = _num(m.get("volume_24h_fp")) or 0.0
+            total += vol
+            p = _num(m.get("last_price_dollars"))
+            bid, ask = _num(m.get("yes_bid_dollars")), _num(m.get("yes_ask_dollars"))
+            if bid is not None and ask is not None and 0 < ask - bid <= 0.1:
+                p = (bid + ask) / 2  # a tight quote says more than the last trade, which can be hours old
+            if p is None or not 0 <= p <= 1:
+                continue
+            prev = _num(m.get("previous_price_dollars"))
+            row = {"question": m.get("yes_sub_title") or m.get("title") or e["title"], "yes": p, "outcome": "Yes",
+                   "chg_1d": p - prev if prev else None, "volume_24h": vol}
+            if best is None or vol > best["volume_24h"]:
+                best = row
+        if not best or total <= 0:
+            continue
+        closes = sorted(m["close_time"][:10] for m in markets if m.get("close_time"))
+        out.append({"id": f"kalshi:{e.get('event_ticker')}", "title": e["title"],
+                    "url": f"https://kalshi.com/markets/{series.lower()}" if series else "https://kalshi.com",
+                    "volume_24h": total, "volume": sum(_num(m.get("volume_fp")) or 0.0 for m in markets),
+                    "end": closes[0] if closes else None, "markets": len(markets), "lead": best, "source": "Kalshi",
+                    "tags": [e["category"].lower()] if e.get("category") else []})
+    return out
+
+
+async def fetch_kalshi(client: httpx.AsyncClient, limit: int = 20, pages: int = 5) -> list[dict]:
+    """Kalshi cannot sort by volume, so read a bounded number of pages and rank what was seen."""
+    rows, cursor, seen = [], None, set()
+    for _ in range(pages):
+        params = {"status": "open", "with_nested_markets": "true", "limit": 200}
+        if cursor:
+            params["cursor"] = cursor
+        r = await client.get(f"{KALSHI}/events", params=params, headers=PLAIN_UA)
+        r.raise_for_status()
+        body = r.json()
+        for row in parse_kalshi(body):
+            if row["id"] not in seen:  # pages are not a snapshot, so an event can repeat
+                seen.add(row["id"])
+                rows.append(row)
+        rows = sorted(rows, key=lambda x: -x["volume_24h"])[:limit]  # never hold more than the keepers
+        cursor = body.get("cursor")
+        if not cursor:
+            break
+    return rows
+
+
+# --- Stooq: keyless daily bars, for index tiles no other free source covers -----------------
+STOOQ_DAILY = "https://stooq.com/q/d/l/"
+
+
+def parse_stooq(text: str) -> list[tuple[str, float]]:
+    """Daily CSV (Date,Open,High,Low,Close,Volume) -> oldest-first [(date, close)]. Stooq answers
+    "No data" or an HTML page instead of an error status, and both parse to []."""
+    lines = [ln.split(",") for ln in text.strip().splitlines()]
+    if not lines or [c.strip().lower() for c in lines[0][:5]] != ["date", "open", "high", "low", "close"]:
+        return []
+    out = []
+    for row in lines[1:]:
+        close = _num(row[4]) if len(row) >= 5 else None
+        if close is not None and re.fullmatch(r"\d{4}-\d{2}-\d{2}", row[0]):
+            out.append((row[0], close))
+    return sorted(out)
+
+
+async def fetch_stooq(client: httpx.AsyncClient, symbol: str, days: int = 14) -> list[tuple[str, float]]:
+    today = dt.date.today()
+    r = await client.get(STOOQ_DAILY, params={"s": symbol.lower(), "i": "d", "d1": f"{today - dt.timedelta(days=days):%Y%m%d}",
+                                              "d2": f"{today:%Y%m%d}"})
+    r.raise_for_status()
+    rows = parse_stooq(r.text)
+    if len(rows) < 2:
+        raise ValueError(f"Stooq had no daily bars for {symbol}: {r.text[:60]!r}")
+    return rows
 
 
 # --- SEC 8-K "current report" filings -----------------------------------------------------

@@ -98,7 +98,7 @@ export interface FgPart { key: string; score: number; weight: number; detail: st
 export interface FearGreed { score: number; label: string; parts: FgPart[]; missing: string[]; coverage: number; history: [string, number][] }
 export interface Filing { id: string; form: string; company: string; cik: number; symbol: string | null; filed: string; url: string; items: string[]; high: boolean; watched: boolean }
 export interface Earning { symbol: string; date: string; hour: string; eps_est: number | null; eps: number | null; rev_est: number | null; rev: number | null; watched: boolean }
-export interface Prediction { id: string; title: string; url: string; volume_24h: number | null; volume: number | null; end: string | null; markets: number; lead: { question: string; yes: number; outcome: string; chg_1d: number | null; volume_24h: number }; tags: string[] }
+export interface Prediction { id: string; source?: string; title: string; url: string; volume_24h: number | null; volume: number | null; end: string | null; markets: number; lead: { question: string; yes: number; outcome: string; chg_1d: number | null; volume_24h: number }; tags: string[] }
 export type JobState = "fresh" | "stale" | "failing" | "pending" | "needs_key";
 export interface IntelData {
   curve: Curve | null; stress: Stress | null; debt: Debt | null; fx: Fx | null; rates: { rows: BankRate[] } | null;

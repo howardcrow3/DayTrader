@@ -100,6 +100,53 @@ def test_filings_earnings_predictions(ran):
     assert "Championship winner" not in {p["title"] for p in preds}  # sports are dropped
     assert preds[0]["title"] == "Fed decision in January" and preds[0]["lead"]["yes"] == 0.87
     assert preds[0]["markets"] == 1  # the closed market is not counted
+    assert {p["source"] for p in preds} == {"Polymarket", "Kalshi"}
+    assert preds == sorted(preds, key=lambda p: -p["volume_24h"]) and store.get("intel:predictions_errors") == {}
+
+
+def test_kalshi_rows_skip_sports_and_dead_markets_and_survive_repeated_pages(ran):
+    _, store, _ = ran
+    kalshi = {p["title"]: p for p in store.get("intel:predictions") if p["source"] == "Kalshi"}
+    assert set(kalshi) == {"Fed decision in January?", "CPI inflation in December?", "Government shutdown in January?"}
+    fed = kalshi["Fed decision in January?"]
+    assert fed["volume_24h"] == 660000 and fed["markets"] == 2
+    assert fed["lead"]["question"] == "Hold" and fed["lead"]["yes"] == pytest.approx(0.87)  # middle of a tight quote
+    assert fed["lead"]["chg_1d"] == pytest.approx(0.02) and fed["url"] == "https://kalshi.com/markets/kxfeddecision"
+    # a 30-cent-wide quote is no price at all, so the last trade stands
+    assert kalshi["Government shutdown in January?"]["lead"]["yes"] == pytest.approx(0.10)
+
+
+def test_predictions_survive_either_market_going_dark(tmp_path, monkeypatch):
+    for dead, alive in (("gamma-api.polymarket.com", "Kalshi"), ("external-api.kalshi.com", "Polymarket")):
+        def flaky(request, dead=dead):
+            return fakes.httpx.Response(403, html="<html>blocked</html>") if request.url.host == dead else fakes.handler(request)
+        monkeypatch.setattr(intel.net, "client", lambda timeout=20.0, f=flaky: fakes.httpx.AsyncClient(
+            transport=fakes.httpx.MockTransport(f), timeout=timeout))
+        runner = intel.Intel(load_config(), Store(tmp_path / f"{alive}.db"))
+        job = next(j for j in runner.jobs if j.name == "predictions")
+        asyncio.run(runner.run(job))
+        assert runner.meta["predictions"]["ok"] is True
+        assert {p["source"] for p in runner.data("predictions")} == {alive}
+        assert len(runner.data("predictions_errors")) == 1
+
+
+def test_predictions_fail_only_when_both_markets_are_dark(tmp_path, monkeypatch):
+    monkeypatch.setattr(intel.net, "client", lambda timeout=20.0: fakes.httpx.AsyncClient(
+        transport=fakes.httpx.MockTransport(lambda r: fakes.httpx.Response(503)), timeout=timeout))
+    runner = intel.Intel(load_config(), Store(tmp_path / "t.db"))
+    asyncio.run(runner.run(next(j for j in runner.jobs if j.name == "predictions")))
+    assert runner.meta["predictions"]["ok"] is False and "Kalshi" in runner.meta["predictions"]["error"]
+
+
+def test_stooq_fills_market_tiles_that_fred_cannot(tmp_path, monkeypatch):
+    from dashboard import refresh
+    monkeypatch.setattr(refresh.net, "client", fakes.client)
+    store = Store(tmp_path / "t.db")
+    asyncio.run(refresh.Refresher(load_config(), store).refresh_market_fallback())
+    fb = store.get("market_fallback")
+    assert fb["ES=F"]["source"] == "stooq" and fb["^RUT"]["source"] == "stooq" and fb["^GSPC"]["source"] == "fred"
+    es = fb["ES=F"]
+    assert es["change"] == pytest.approx(es["price"] - es["prev_close"]) and 5900 < es["price"] < 6300 and es["delayed"]
 
 
 def test_filings_merge_across_runs_without_duplicates(ran):

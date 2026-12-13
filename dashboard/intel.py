@@ -348,7 +348,8 @@ PROBE = [
     ("AAII", gauges.AAII_URL, "markets"),
     ("CNN fear and greed", "https://production.dataviz.cnn.io/index/fearandgreed/graphdata", "markets"),
     ("Polymarket events", gauges.GAMMA_EVENTS + "?limit=1", "markets"),
-    ("Kalshi", "https://api.elections.kalshi.com/trade-api/v2/events?limit=1", "markets"),
+    ("Kalshi", gauges.KALSHI + "/events?limit=1", "markets"),
+    ("Stooq", gauges.STOOQ_DAILY + "?s=es.f&i=d", "now"),
     ("Finnhub", "https://finnhub.io/api/v1/calendar/earnings", "markets"),
     ("Yahoo Finance", "https://query1.finance.yahoo.com/v8/finance/chart/SPY?range=1d&interval=1h", "markets"),
     ("BIS", "https://stats.bis.org/api/v2/structure/dataflow/BIS/WS_CBPOL/1.0", "markets"),
@@ -731,11 +732,18 @@ class Intel:
             return await gauges.fetch_earnings(c, os.environ["FINNHUB_API_KEY"])
 
     async def job_predictions(self) -> list[dict]:
+        """Polymarket and Kalshi together; either one alone is enough for the job to succeed."""
+        rows, errors = [], {}
         async with net.client(timeout=30) as c:
-            rows = await gauges.fetch_events(c)
+            for name, fetch in (("Polymarket", gauges.fetch_events), ("Kalshi", gauges.fetch_kalshi)):
+                try:
+                    rows += await fetch(c)
+                except Exception as e:  # noqa: BLE001
+                    errors[name] = f"{type(e).__name__}: {e}"[:160]
+        self.store.put("intel:predictions_errors", errors)
         if not rows:
-            raise ValueError("Polymarket returned no events")
-        return rows
+            raise RuntimeError(f"no prediction markets: {errors}")
+        return sorted(rows, key=lambda r: -(r["volume_24h"] or 0))[:40]
 
 
 DEFAULT_COINS = ["bitcoin", "ethereum", "solana", "ripple", "binancecoin", "dogecoin", "cardano", "chainlink"]

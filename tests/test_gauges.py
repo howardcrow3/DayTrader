@@ -142,3 +142,22 @@ def test_parse_earnings_sorts_and_skips_incomplete_rows():
     assert [r["symbol"] for r in rows] == ["AAPL", "MSFT"]
     assert rows[1]["eps_est"] == 3.1 and rows[1]["hour"] == "amc"
     assert gauges.parse_earnings({}) == []
+
+
+def test_parse_stooq_reads_bars_and_treats_refusals_as_empty():
+    text = "Date,Open,High,Low,Close,Volume\n2026-12-10,1,2,0.5,1.5,10\n2026-12-11,1.5,2,1,1.75,\n"
+    assert gauges.parse_stooq(text) == [("2026-12-10", 1.5), ("2026-12-11", 1.75)]
+    assert gauges.parse_stooq("No data") == [] and gauges.parse_stooq("") == []
+    assert gauges.parse_stooq("<html><body>Verify you are human</body></html>") == []
+    assert gauges.parse_stooq("Date,Open,High,Low,Close,Volume\n2026-12-11,1,2,1,N/D,0\n") == []
+
+
+def test_parse_kalshi_ignores_impossible_prices_and_closed_markets():
+    ev = {"event_ticker": "E", "series_ticker": "KXE", "title": "T", "markets": [
+        {"status": "finalized", "last_price_dollars": "0.9900", "volume_24h_fp": "500.00"},
+        {"status": "active", "last_price_dollars": "1.7000", "volume_24h_fp": "40.00"},
+        {"status": "active", "yes_sub_title": "B", "last_price_dollars": "0.2500", "volume_24h_fp": "30.00"}]}
+    [row] = gauges.parse_kalshi({"events": [ev, {"title": ""}, {"title": "no markets", "markets": []}]})
+    assert row["markets"] == 2 and row["lead"]["question"] == "B" and row["lead"]["yes"] == 0.25
+    assert row["lead"]["chg_1d"] is None and row["volume_24h"] == 70
+    assert gauges.parse_kalshi({}) == []

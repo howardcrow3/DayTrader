@@ -206,6 +206,38 @@ def earnings_json() -> dict:
     return {"earningsCalendar": rows}
 
 
+KALSHI = [("KXFEDDECISION-27JAN", "KXFEDDECISION", "Fed decision in January?", "Economics",
+           [("Hold", "0.8600", "0.8800", "0.8500", "410000.00"), ("Cut 25bps", "0.1100", "0.1300", "0.1400", "250000.00")]),
+          ("KXCPI-26DEC", "KXCPI", "CPI inflation in December?", "Economics", [("Above 3.0%", "0.4000", "0.4200", "0.3500", "180000.00")]),
+          ("KXNFLGAME-26DEC13", "KXNFLGAME", "Sunday football winner?", "", [("Home team", "0.5000", "0.5200", "0.5000", "9000000.00")]),
+          ("KXOSCARS-27", "KXOSCARS", "Best picture?", "Entertainment", [("Film A", "0.3000", "0.3200", "0.3000", "700000.00")]),
+          ("KXGOVSHUT-27", "KXGOVSHUT", "Government shutdown in January?", "Politics", [("Yes", "0.1000", "0.4000", "0.2000", "90000.00")]),
+          ("KXDEAD-27", "KXDEAD", "A market nobody trades", "Economics", [("Yes", "0.5000", "0.5200", "0.5000", "0.00")])]
+
+
+def kalshi_json(cursor: str | None) -> dict:
+    """Two pages; the second repeats one event, as live paging can."""
+    def event(ticker, series, title, category, markets):
+        return {"event_ticker": ticker, "series_ticker": series, "title": title, "category": category,
+                "markets": [{"ticker": f"{ticker}-{n}", "yes_sub_title": name, "status": "active", "yes_bid_dollars": bid,
+                             "yes_ask_dollars": ask, "last_price_dollars": bid, "previous_price_dollars": prev,
+                             "volume_24h_fp": vol, "volume_fp": str(float(vol) * 30),
+                             "close_time": (TODAY + dt.timedelta(days=30 + n)).isoformat() + "T15:00:00Z"}
+                            for n, (name, bid, ask, prev, vol) in enumerate(markets)]}
+    if not cursor:
+        return {"events": [event(*e) for e in KALSHI[:4]], "cursor": "page2"}
+    return {"events": [event(*e) for e in KALSHI[3:]] + [event(*KALSHI[0])], "cursor": ""}
+
+
+def stooq_csv(symbol: str) -> str:
+    if symbol not in ("es.f", "^rut", "dx.f"):
+        return "No data"
+    base = {"es.f": 6100.0, "^rut": 2350.0, "dx.f": 106.0}[symbol]
+    rows = [f"{d.isoformat()},{base},{base * 1.01:.2f},{base * 0.99:.2f},{_wave(i, base, 0.001, 0.004, 9):.2f},1000"
+            for i, d in enumerate(_weekdays(9))]
+    return "Date,Open,High,Low,Close,Volume\n" + "\n".join(rows) + "\n"
+
+
 def tiingo_daily(symbol: str) -> list:
     n = sum(map(ord, symbol))
     return [{"date": d.isoformat(), "close": _wave(i + n, 80 + n % 90, 0.001 * (1 if n % 3 else -1), 0.03, 45),
@@ -244,6 +276,10 @@ def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, html=aaii_html())
     if host == "gamma-api.polymarket.com":
         return httpx.Response(200, json=events_json())
+    if host == "external-api.kalshi.com":
+        return httpx.Response(200, json=kalshi_json(q.get("cursor")))
+    if host == "stooq.com":
+        return httpx.Response(200, text=stooq_csv(q.get("s", "")))
     if host == "www.sec.gov" and "browse-edgar" in path:
         return httpx.Response(200, text=filings_atom())
     if host == "finnhub.io":

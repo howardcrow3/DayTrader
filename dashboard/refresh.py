@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from . import net
 from .db import Store
 from . import insiders, intel, stories
-from .sources import alpaca, calendar, tiingo, congress, fred, live, news, polymarket, sec, trending, yahoo
+from .sources import alpaca, calendar, gauges, tiingo, congress, fred, live, news, polymarket, sec, trending, yahoo
 
 log = logging.getLogger("dashboard.refresh")
 ET = ZoneInfo("America/New_York")
@@ -128,26 +128,27 @@ class Refresher:
         else:
             self._ok("quotes", count=len(quotes), errors=errors)
 
-    # market fallback from FRED (end of day) ----------------------------------
+    # market fallback from FRED, or Stooq where FRED has no series (end of day) ----------------------------------
     async def refresh_market_fallback(self) -> None:
         start = (dt.date.today() - dt.timedelta(days=MARKET_FRED_START_DAYS)).isoformat()
         out = {}
         async with net.client(timeout=90) as c:  # FRED can take 10-20s from cloud servers
             for m in self.cfg["markets"]:
-                if not m.get("fred"):
+                source = "fred" if m.get("fred") else "stooq" if m.get("stooq") else None
+                if not source:
                     continue
                 try:
-                    obs = await fred.fetch_series(c, m["fred"], start)
+                    obs = await (fred.fetch_series(c, m["fred"], start) if source == "fred" else gauges.fetch_stooq(c, m["stooq"]))
                     if len(obs) >= 2:
                         (d0, prev), (d1, last) = obs[-2], obs[-1]
                         out[m["symbol"]] = {
                             "symbol": m["symbol"], "price": last, "prev_close": prev,
                             "change": last - prev, "change_pct": (last - prev) / prev * 100 if prev else None,
                             "time": dt.datetime.fromisoformat(d1).replace(hour=16, tzinfo=ET).timestamp(),
-                            "points": [], "source": "fred", "delayed": True, "as_of": d1,
+                            "points": [], "source": source, "delayed": True, "as_of": d1,
                         }
                 except Exception as e:  # noqa: BLE001
-                    log.info("FRED fallback %s: %s: %s", m["fred"], type(e).__name__, e)
+                    log.info("%s fallback %s: %s: %s", source, m.get(source), type(e).__name__, e)
         if out:
             self.store.put("market_fallback", out)
 
