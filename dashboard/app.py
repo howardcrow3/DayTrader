@@ -8,7 +8,7 @@ import os
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Request, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -138,6 +138,13 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
             return await refresher.live_stream(name)
         except KeyError as e:
             raise HTTPException(404, "unknown channel") from e
+
+    @app.get("/api/me")
+    def me(request: Request):
+        """Who is signed in. oauth2-proxy (the Google login in front of the hosted site) adds this header;
+        run locally there is no login, so email is null."""
+        email = request.headers.get("x-forwarded-email") or None
+        return {"email": email, "sign_out": "/oauth2/sign_out?rd=%2F" if email else None}
 
     @app.post("/api/refresh")
     async def refresh_now():

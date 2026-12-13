@@ -160,3 +160,8 @@ a { color: var(--series); text-decoration: none; } a:hover { text-decoration: un
 .tag.insider { background: #1d3b2c; color: var(--up); } .tag.congress { background: #1d2c47; color: var(--series); }
 .quotes .tag { cursor: pointer; }
 .tag.whale { background: #33224a; color: #c39bff; }
+
+.account { display: inline-flex; align-items: center; gap: 8px; margin-left: 4px; }
+.account .muted { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.button { text-decoration: none; display: inline-block; }
+@media (max-width: 700px) { .account .muted { display: none; } }

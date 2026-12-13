@@ -83,6 +83,7 @@ async function get<T>(path: string): Promise<T> {
 
 export const api = {
   overview: () => get<Overview>("/api/overview"),
+  me: () => get<{ email: string | null; sign_out: string | null }>("/api/me"),
   chart: (symbol: string, range: string) => get<Quote>(`/api/chart/${encodeURIComponent(symbol)}?range=${range}`),
   macro: (id: string) => get<Macro>(`/api/macro/${encodeURIComponent(id)}`),
   story: (id: string) => get<Story>(`/api/story/${encodeURIComponent(id)}`),

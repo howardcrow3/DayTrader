@@ -110,6 +110,7 @@ export function App() {
             : failing.length ? <span className="warn" title={failing.map((k) => `${k}: ${data?.status[k].error ?? ""}`).join("\n")}>⚠ {failing.join(", ")} failing</span>
             : data ? <span className="muted">Updated {ago(dataUpdatedAt / 1000)}</span> : <span className="muted">Loading…</span>}
           {!narrow && <button className="ghost" onClick={reset} title="Put the panels back where they started">Reset layout</button>}
+          <Account />
         </div>
       </header>
       {narrow ? <div className="stack">{PHONE_ORDER.map((k) => panels.find((p) => p.key === k))}</div> : (
@@ -120,5 +121,19 @@ export function App() {
       )}
       {detail && <Detail target={detail} overview={data} onClose={close} />}
     </DetailContext.Provider>
+  );
+}
+
+
+/** Signed-in Google account and a sign-out link; hidden when run locally without a login. */
+function Account() {
+  const [me, setMe] = useState<{ email: string | null; sign_out: string | null } | null>(null);
+  useEffect(() => { api.me().then(setMe).catch(() => setMe(null)); }, []);
+  if (!me?.email) return null;
+  return (
+    <span className="account" title={`Signed in with Google as ${me.email}`}>
+      <span className="muted">{me.email}</span>
+      <a className="ghost button" href={me.sign_out ?? "/oauth2/sign_out"}>Sign out</a>
+    </span>
   );
 }
