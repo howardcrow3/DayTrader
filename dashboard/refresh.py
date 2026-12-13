@@ -312,19 +312,29 @@ class Refresher:
     async def refresh_congress(self) -> None:
         icfg = self.cfg.get("insiders", {})
         key = os.environ.get("FMP_API_KEY")
-        if not key:
-            self._fail("congress", "Set FMP_API_KEY in .env to load House and Senate trades")
+        eq_key = os.environ.get("EQUIBLES_API_KEY")
+        if not key and not eq_key:
+            self._fail("congress", "Set EQUIBLES_API_KEY (free) or FMP_API_KEY (paid plan) in .env to load House and Senate trades")
             return
         trades = {t["id"]: t for t in self.store.get("congress_trades", [])}
         errors = {}
-        async with net.client() as c:
-            for endpoint, chamber in (("house-latest", "House"), ("senate-latest", "Senate")):
+        async with net.client(timeout=60) as c:
+            if eq_key:  # Equibles' free plan covers congress trades; FMP's free plan does not
                 try:
-                    rows = await congress.fetch_fmp(c, key, endpoint, icfg.get("congress_pages", 1))
-                    for t in congress.parse_fmp(rows, chamber):
+                    rows = await congress.fetch_equibles(c, eq_key, self.cfg["quotes"].get("watchlist", []),
+                                                         max_tickers=icfg.get("equibles_tickers", 20))
+                    for t in congress.parse_equibles(rows):
                         trades.setdefault(t["id"], t)
                 except Exception as e:  # noqa: BLE001
-                    errors[chamber] = str(e)[:200]
+                    errors["House"] = errors["Senate"] = f"Equibles: {str(e)[:180]}"
+            else:
+                for endpoint, chamber in (("house-latest", "House"), ("senate-latest", "Senate")):
+                    try:
+                        rows = await congress.fetch_fmp(c, key, endpoint, icfg.get("congress_pages", 1))
+                        for t in congress.parse_fmp(rows, chamber):
+                            trades.setdefault(t["id"], t)
+                    except Exception as e:  # noqa: BLE001
+                        errors[chamber] = str(e)[:200]
             if time.time() - (self.store.updated_at("committees") or 0) > 86400 or not self.store.get("committees"):
                 try:
                     self.store.put("committees", await congress.fetch_committees(c))
@@ -452,7 +462,8 @@ class Refresher:
         await asyncio.gather(
             loop(self.refresh_news, lambda: r.get("news", 300)),
             loop(self.refresh_form4, form4_interval, first_delay=10),
-            loop(self.refresh_congress, lambda: r.get("congress", 7200), first_delay=20),
+            loop(self.refresh_congress,  # Equibles free plan: 100 calls a day, about 22 a run
+                 lambda: 43200 if os.environ.get("EQUIBLES_API_KEY") else r.get("congress", 7200), first_delay=20),
             loop(self.refresh_whales, lambda: r.get("whales", 120), first_delay=15),
             loop(self.refresh_quotes, quote_interval, first_delay=3),  # after trending is known
             loop(self.refresh_macro, lambda: r.get("macro", 21600)),

@@ -10,6 +10,7 @@ Members must file within 45 days of a trade, so these are never real time.
 """
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import re
 
@@ -134,3 +135,78 @@ async def fetch_committees(client: httpx.AsyncClient) -> dict:
     a.raise_for_status()
     b.raise_for_status()
     return parse_committees(a.text, b.text)
+
+
+# --- Equibles (free key: 100 calls a day) ---------------------------------------------
+EQUIBLES_URL = "https://api.equibles.com/v1/congress/{path}"
+
+
+def parse_equibles(rows: list[dict]) -> list[dict]:
+    """Equibles /v1/congress/trades rows -> stock trades in the same shape as parse_fmp."""
+    out: dict[str, dict] = {}
+    for r in rows:
+        sym = (r.get("ticker") or "").strip().upper().replace(".", "-")
+        s = side(r.get("transactionType", ""))
+        if not sym or not s or not re.fullmatch(r"[A-Z][A-Z0-9-]{0,6}", sym):
+            continue
+        if (r.get("assetType") or "ST").upper() not in ("ST", "STOCK", ""):
+            continue  # options, bonds and funds are skipped, as with FMP
+        lo, hi = r.get("amountFrom"), r.get("amountTo")
+        lo = float(lo) if lo is not None else None
+        hi = float(hi) if hi is not None else None
+        amount = f"${lo:,.0f} - ${hi:,.0f}" if lo is not None and hi else (f"Over ${lo:,.0f}" if lo is not None else "")
+        key = "|".join(str(r.get(k, "")) for k in ("memberId", "transactionDate", "ticker", "transactionType",
+                                                     "amountFrom", "amountTo", "ownerType", "subholding", "filingDate"))
+        tid = "cg-" + hashlib.sha1(key.encode()).hexdigest()[:12]
+        if tid in out:
+            out[tid]["lots"] += 1
+            continue
+        out[tid] = {
+            "id": tid,
+            "kind": "congress",
+            "chamber": "Senate" if r.get("memberPosition") == "Senator" else "House",
+            "symbol": sym,
+            "company": r.get("assetName") or sym,
+            "who": r.get("memberName") or "",
+            "bioguide": None,
+            "district": "",
+            "owner": r.get("ownerType") or "Self",
+            "side": s,
+            "type": r.get("transactionType", ""),
+            "amount": amount,
+            "amount_low": lo,
+            "amount_high": hi,
+            "value": midpoint(lo, hi),
+            "trade_date": (r.get("transactionDate") or "")[:10],
+            "filed": (r.get("filingDate") or "")[:10],
+            "url": "",
+            "comment": "",
+            "lots": 1,
+        }
+    return list(out.values())
+
+
+async def fetch_equibles(client: httpx.AsyncClient, key: str, watch: list[str], days: int = 30,
+                         max_tickers: int = 20) -> list[dict]:
+    """Most-bought and most-sold stocks lately, plus the watchlist, then each one's trades.
+
+    About max_tickers + 2 calls a run; the free plan allows 100 calls a day.
+    """
+    headers = {"Authorization": f"Bearer {key}"}
+    tickers: list[str] = []
+    for direction, n in (("buys", max_tickers // 2), ("sells", max_tickers // 4)):
+        r = await client.get(EQUIBLES_URL.format(path="market-activity"),
+                             params={"days": days, "direction": direction, "limit": n}, headers=headers)
+        r.raise_for_status()
+        tickers += [d["ticker"] for d in r.json().get("data", []) if d.get("ticker")]
+    tickers = list(dict.fromkeys(tickers + list(watch)))[:max_tickers]
+    start = (dt.date.today() - dt.timedelta(days=days * 3)).isoformat()
+    rows: list[dict] = []
+    for t in tickers:
+        r = await client.get(EQUIBLES_URL.format(path="trades"),
+                             params={"ticker": t, "startDate": start, "limit": 50}, headers=headers)
+        if r.status_code == 404:
+            continue
+        r.raise_for_status()
+        rows += r.json().get("data", [])
+    return rows
