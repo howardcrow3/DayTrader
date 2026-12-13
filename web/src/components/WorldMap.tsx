@@ -57,7 +57,7 @@ export default function WorldMap() {
   const [hours, setHours] = useState(72);
   const [off, setOff] = useState<Set<string>>(new Set());
   const [picked, setPicked] = useState<string | null>(null);
-  const [news, setNews] = useState(true), [tab, setTab] = useState<"events" | "news">("events");
+  const [news, setNews] = useState(true), [tab, setTab] = useState<"events" | "news" | "risk">("events");
   const { data } = useQuery({ queryKey: ["world", hours], queryFn: () => api.world(hours), refetchInterval: 120_000 });
   const box = useRef<HTMLDivElement>(null), map = useRef<maplibregl.Map | null>(null), popup = useRef<maplibregl.Popup | null>(null);
   const [ready, setReady] = useState(false), [broken, setBroken] = useState(false);
@@ -166,8 +166,21 @@ export default function WorldMap() {
         <div className="seg" role="tablist">
           <button role="tab" aria-selected={tab === "events"} className={tab === "events" ? "on" : ""} onClick={() => setTab("events")}>Events</button>
           <button role="tab" aria-selected={tab === "news"} className={tab === "news" ? "on" : ""} onClick={() => setTab("news")}>In the news</button>
+          <button role="tab" aria-selected={tab === "risk"} className={tab === "risk" ? "on" : ""} onClick={() => setTab("risk")}>Risk</button>
         </div>
-        {tab === "news" ? (
+        {tab === "risk" ? (
+          <ol className="world-list risk-list">
+            {(data?.risk ?? []).length === 0 && <li className="empty"><span className="voice">No country is under visible strain in the last day.</span></li>}
+            {(data?.risk ?? []).map((r) => (
+              <li key={r.id}>
+                <button className={picked === `country:${r.id}` ? "on" : ""} onClick={() => setPicked(`country:${r.id}`)} title="Ranked from the last day of headlines, events on the map and prediction markets. A way to rank, not a forecast.">
+                  <span className={`risk-score num ${r.level.toLowerCase()}`}>{r.score}</span>
+                  <span className="what">{r.name}<span className="small muted"> {r.drivers.join(" · ")}</span></span>
+                  <span className={`small nowrap ${r.level === "High" ? "down" : r.level === "Elevated" ? "warn" : "muted"}`}>{r.level}</span>
+                </button>
+              </li>))}
+          </ol>
+        ) : tab === "news" ? (
           <ol className="world-list">
             {countries.length === 0 && <li className="empty"><span className="voice">{news ? "No country stands out in the last 24 hours of headlines." : "The news layer is switched off."}</span></li>}
             {countries.map((c) => (

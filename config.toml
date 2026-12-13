@@ -353,6 +353,14 @@ tags = ["World"]
 "Energy" = ["oil", "opec", "crude", "natural gas", "energy"]
 "Crypto" = ["bitcoin", "crypto", "ethereum", "stablecoin"]
 
+# The brief. Its sentences are built by rule and are always shown. With an Anthropic credential
+# (ANTHROPIC_API_KEY in .env) a short written paragraph is added on top, at most once every
+# `every_hours` and only when the page has changed. Set written = false to leave it out.
+[brief]
+written = true
+model = "claude-haiku-5-5"
+every_hours = 4
+
 [stories]
 # Articles from all feeds are grouped into one card per story.
 window_hours = 48

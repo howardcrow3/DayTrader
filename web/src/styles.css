@@ -453,3 +453,15 @@ a:hover { text-decoration-color: var(--ember); }
 .palette-none { cursor: default; }
 .palette-foot { margin: 0; padding: 8px 16px; font-size: 11px; border-top: 1px solid var(--hairline); }
 @media (max-width: 699px) { .kbd { display: none; } }
+
+/* The written brief, country risk, and the ticker card's year */
+.brief-take { margin: 0 0 14px; padding-left: 12px; border-left: 2px solid var(--ember); max-width: 100ch; }
+.brief-take p { margin: 0 0 6px; font-size: 14px; line-height: 1.55; color: var(--ink); }
+.brief-take ul { margin: 0 0 6px; padding-left: 18px; font-size: 13px; line-height: 1.5; color: var(--ink-muted); }
+.brief-take .age { margin: 0; font-size: 11px; color: var(--ink-faint); }
+.risk-list button { grid-template-columns: 28px 1fr auto; }
+.risk-score { font-size: 12px; color: var(--ink-muted); } .risk-score.high { color: var(--down); } .risk-score.elevated { color: var(--ember); }
+.range52 { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; margin-top: 12px; }
+.range52-bar { position: relative; height: 2px; background: var(--hairline); }
+.range52-bar span { position: absolute; top: -4px; width: 2px; height: 10px; background: var(--ember); transform: translateX(-1px); }
+.watch-row { margin: 12px 0 0; }
