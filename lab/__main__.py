@@ -44,10 +44,18 @@ def main(argv: list[str] | None = None) -> int:
         ev = data.load_insider_events(store)
         assets = store.get_frame("universe/assets.parquet")
         inactive = set(assets.loc[assets["status"] == "inactive", "symbol"]) if assets is not None else set()
-        wanted = set(s.raw["data"]["delisted_probe"]) | (set(ev["symbol"]) & inactive)
-        data.fill_delisted(store, sorted(wanted), s.raw["data"]["dolthub_db"], s.history_start,
+        probes = list(s.raw["data"]["delisted_probe"])
+        # probes first, then delisted insider names by total dollars bought (most relevant first)
+        ranked = (ev[ev["symbol"].isin(inactive)].groupby("symbol")["value"].sum()
+                  .sort_values(ascending=False).index.tolist()) if len(ev) else []
+        wanted = probes + [x for x in ranked if x not in probes]
+        d = s.raw["data"]
+        data.fill_delisted(store, wanted, d["dolthub_db"], s.history_start,
+                           max_symbols=int(d.get("fill_max_symbols", 25)),
                            tiingo_token=os.environ.get("TIINGO_API_KEY"),
-                           tiingo_budget=int(s.raw["data"].get("tiingo_monthly_budget", 200)))
+                           tiingo_budget=int(d.get("tiingo_monthly_budget", 200)),
+                           tiingo_per_hour=int(d.get("tiingo_per_hour", 20)),
+                           tiingo_per_day=int(d.get("tiingo_per_day", 300)))
 
     if cmd == "backfill":
         print("years written:", data.backfill(store, alpaca(), s.history_start))

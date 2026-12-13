@@ -1,0 +1,22 @@
+[Unit]
+Description=Research lab: fetch a few delisted symbols' bars (Tiingo, rate-capped)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=daytrader
+Group=daytrader
+WorkingDirectory=/opt/lab
+ExecStart=/usr/bin/flock -n -E 0 /opt/lab/.lab.lock /opt/lab/.venv/bin/python -m lab fill-delisted
+TimeoutStartSec=50min
+Nice=10
+# Never squeeze the dashboard on this small box: the lab is killed first
+MemoryMax=550M
+MemorySwapMax=0
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/lab

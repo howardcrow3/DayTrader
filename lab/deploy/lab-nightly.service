@@ -13,9 +13,12 @@ Environment=PIP_NO_CACHE_DIR=1
 ExecStartPre=/usr/bin/git -C /opt/lab fetch -q origin ${LAB_BRANCH}
 ExecStartPre=/usr/bin/git -C /opt/lab checkout -q -B ${LAB_BRANCH} FETCH_HEAD
 ExecStartPre=/opt/lab/.venv/bin/pip install -q -r /opt/lab/lab/requirements.txt
-ExecStart=/opt/lab/.venv/bin/python -m lab nightly
+ExecStart=/usr/bin/flock /opt/lab/.lab.lock /opt/lab/.venv/bin/python -m lab nightly
 TimeoutStartSec=4h
 Nice=10
+# Never squeeze the dashboard on this small box: the lab is killed first
+MemoryMax=550M
+MemorySwapMax=0
 
 # Hardening
 NoNewPrivileges=true

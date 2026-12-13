@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import time
 
 import pandas as pd
 
@@ -135,12 +136,15 @@ def alpaca_symbols(store: Store) -> set[str]:
 
 def fill_delisted(store: Store, symbols: list[str], db: str, start: str = "2016-01-01",
                   max_symbols: int = 25, tiingo_token: str | None = None, tiingo_budget: int = 200,
-                  today: dt.date | None = None) -> pd.DataFrame:
+                  tiingo_per_hour: int = 20, tiingo_per_day: int = 300,
+                  today: dt.date | None = None, now: float | None = None) -> pd.DataFrame:
     """Adds bars for symbols Alpaca has none for (mostly delisted names).
 
     Tiingo first (adjusted prices, keeps delisted tickers) while this month's
     budget of distinct tickers lasts, DoltHub after that. At most max_symbols
-    a night. Progress is saved after every symbol; a symbol both sources fail
+    a run, and Tiingo calls stay under tiingo_per_hour and tiingo_per_day
+    (the dashboard shares the key's 50/hour and 1,000/day): when either cap
+    is reached the run stops and the rest waits for the next one. Progress is saved after every symbol; a symbol both sources fail
     on is skipped this run and tried again the next. All fills share
     bars/dolthub/fill.parquet (the key predates Tiingo), which load_panel reads.
     """
@@ -152,16 +156,25 @@ def fill_delisted(store: Store, symbols: list[str], db: str, start: str = "2016-
     month = (today or dt.date.today()).strftime("%Y-%m")
     usage = store.get_json("bars/tiingo/usage.json") or {}
     used = usage.get(month, [])
+    now = time.time() if now is None else now
+    calls = [t for t in usage.get("calls", []) if t > now - 86400]  # epoch seconds of Tiingo calls, last 24h
     todo = [s for s in symbols if s not in have and s not in set(fill["symbol"]) and s not in tried]
     dolt_failures = 0
     for sym in todo[:max_symbols]:
         df = None
         if tiingo_token and (sym in used or len(used) < tiingo_budget):
+            if len(calls) >= tiingo_per_day or sum(t > now - 3600 for t in calls) >= tiingo_per_hour:
+                log.info("tiingo: rate cap reached (%d/hour, %d/day); the rest waits for the next run",
+                         tiingo_per_hour, tiingo_per_day)
+                break
             df = tiingo_daily.bars(sym, tiingo_token, start)
+            calls.append(now)
             if sym not in used:
                 used.append(sym)
-                usage[month] = used
-                store.put_json("bars/tiingo/usage.json", usage)
+            usage[month], usage["calls"] = used, calls
+            store.put_json("bars/tiingo/usage.json", usage)
+            if df is not None and not len(df):
+                log.info("tiingo %s: no rows", sym)
             if df is not None and len(df):
                 log.info("tiingo %s: %d rows", sym, len(df))
         if df is None or not len(df):

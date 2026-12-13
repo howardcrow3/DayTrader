@@ -1,0 +1,10 @@
+[Unit]
+Description=Fill delisted symbols' bars a few at a time, every hour
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

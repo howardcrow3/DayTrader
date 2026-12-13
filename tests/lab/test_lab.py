@@ -2,9 +2,10 @@ import io
 import zipfile
 from pathlib import Path
 
-import numpy as np
-import pandas as pd
 import pytest
+
+np = pytest.importorskip("numpy")  # the lab's deps live in lab/requirements.txt, not the dashboard's
+pd = pytest.importorskip("pandas")
 
 from lab import data, engine, gates, ledger, runner, stats
 from lab.settings import load as load_settings
@@ -365,7 +366,8 @@ def test_fill_prefers_tiingo_and_respects_budget(tmp_path, monkeypatch):
     assert calls["dolthub"] == ["CCC"]                # the rest falls back
     assert set(fill["symbol"]) == {"AAA", "BBB"}
     assert store.get_json("bars/dolthub/empty.json") == ["CCC"]
-    assert store.get_json("bars/tiingo/usage.json") == {"2026-12": ["AAA", "BBB"]}
+    usage = store.get_json("bars/tiingo/usage.json")
+    assert usage["2026-12"] == ["AAA", "BBB"] and len(usage["calls"]) == 2
 
 
 def test_fill_does_not_mark_empty_when_dolthub_fails(tmp_path, monkeypatch):
@@ -388,3 +390,22 @@ def test_empty_events_are_data_missing_not_a_kill(tmp_path, monkeypatch):
     mod = types.SimpleNamespace(EVENTS=["insider_buys"], universe=lambda ev: [])
     with pytest.raises(runner.DataMissing, match="insider"):
         runner.build_context(mod, None, "2016-01-01")
+
+
+def test_fill_stops_at_tiingo_hourly_cap(tmp_path, monkeypatch):
+    import pandas as pd
+    from lab import data
+    from lab.sources import dolthub, tiingo_daily
+    store = _fill_store(tmp_path)
+    got = []
+    monkeypatch.setattr(tiingo_daily, "bars", lambda sym, *a, **k: got.append(sym) or pd.DataFrame(
+        [("2023-01-03", sym, 1.0, 1.0, 1.0, 1.0, 1.0)], columns=tiingo_daily.COLUMNS))
+    monkeypatch.setattr(dolthub, "bars", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no dolthub")))
+    syms = [f"S{i}" for i in range(10)]
+    data.fill_delisted(store, syms, "db", tiingo_token="t", tiingo_per_hour=3, now=1_000_000.0)
+    assert got == ["S0", "S1", "S2"]
+    data.fill_delisted(store, syms, "db", tiingo_token="t", tiingo_per_hour=3, now=1_000_100.0)
+    assert len(got) == 3                       # same hour: nothing more
+    data.fill_delisted(store, syms, "db", tiingo_token="t", tiingo_per_hour=3, tiingo_per_day=5,
+                       now=1_004_000.0)
+    assert got[3:] == ["S3", "S4"]             # next hour, but the daily cap of 5 stops it

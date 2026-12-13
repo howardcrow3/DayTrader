@@ -34,6 +34,6 @@ def weights(ctx, min_value: float, hold_days: int, top_role_only: bool) -> pd.Da
         if start < len(idx):
             active[start:start + hold_days, cols[sym]] = True
     active &= close.notna().values
-    w = pd.DataFrame(active.astype(float), index=idx, columns=close.columns)
+    w = pd.DataFrame(active.astype("float32"), index=idx, columns=close.columns)  # float32: half the memory
     n = w.sum(axis=1)
-    return w.div(n.where(n > 0, 1.0), axis=0)
+    return w.div(n.where(n > 0, 1.0), axis=0).astype("float32")
