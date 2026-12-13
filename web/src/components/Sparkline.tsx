@@ -2,7 +2,7 @@ import type { Point } from "../api";
 
 /** Tiny intraday line with a dashed previous-close baseline. */
 export function Sparkline({ points, base, dir, height = 26 }: { points: Point[]; base?: number | null; dir: string; height?: number }) {
-  if (!points || points.length < 2) return <svg className="spark" viewBox="0 0 120 28" aria-hidden="true" style={{ height }} />;
+  if (!points || points.length < 2) return null;  // no intraday points for this symbol: leave no gap where the line would be
   const vals = points.map((p) => p[1]);
   if (base != null) vals.push(base);
   const lo = Math.min(...vals), hi = Math.max(...vals);
