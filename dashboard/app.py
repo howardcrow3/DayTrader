@@ -17,7 +17,7 @@ from .config import database_path, load_config, load_env
 from .db import Store
 from .intel import Intel, extra_symbols
 from .refresh import Refresher, market_session
-from .sources import fred, tiingo, yahoo
+from .sources import fred, tiingo, world, yahoo
 from .sources.gauges import NOISE_ITEMS as NOISE
 
 STATIC = Path(__file__).parent / "static"
@@ -206,6 +206,17 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         out["ages"] = {n: (now - m["at"]) if m.get("at") else None for n, m in intel.meta.items()}
         out["states"] = {j["name"]: j["state"] for j in intel.health()["jobs"]}
         return out
+
+    @app.get("/api/world")
+    def world_events(hours: int = 168):
+        """Events for the map from the last `hours`, newest first, with what each layer is called."""
+        data = intel.data("world") or {"events": [], "counts": {}, "errors": {}}
+        now = time.time()
+        cutoff = now - max(1, min(hours, 24 * 30)) * 3600
+        events = [e for e in data["events"] if e["time"] >= cutoff and (e.get("expires") or now + 1) > now]
+        m = intel.meta.get("world", {})
+        return {"events": events, "layers": world.LAYERS, "counts": data["counts"], "errors": data["errors"],
+                "age": (now - m["at"]) if m.get("at") else None, "now": now}
 
     @app.get("/api/health")
     def health():

@@ -10,11 +10,15 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.0.0",
+    "@types/topojson-client": "^3.1.5",
     "echarts": "^6.0.0",
     "lightweight-charts": "^5.0.0",
+    "maplibre-gl": "^5.24.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-grid-layout": "^1.5.0"
+    "react-grid-layout": "^1.5.0",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

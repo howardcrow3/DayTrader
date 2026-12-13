@@ -20,7 +20,7 @@ from typing import Awaitable, Callable
 
 from . import net
 from .db import Store
-from .sources import fred, gauges, tiingo
+from .sources import fred, gauges, tiingo, world
 
 log = logging.getLogger("dashboard.intel")
 Obs = list[tuple[str, float]]
@@ -357,8 +357,8 @@ PROBE = [
     ("Finnhub", "https://finnhub.io/api/v1/calendar/earnings", "markets"),
     ("Yahoo Finance", "https://query1.finance.yahoo.com/v8/finance/chart/SPY?range=1d&interval=1h", "markets"),
     ("BIS", "https://stats.bis.org/api/v2/structure/dataflow/BIS/WS_CBPOL/1.0", "markets"),
-    ("USGS earthquakes", "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson", "map"),
-    ("GDACS", "https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP", "map"),
+    ("USGS earthquakes", "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson", "map", {"plain": True}),
+    ("GDACS", world.GDACS_URL, "map", {"plain": True, "expect": "<rss"}),
     ("NASA EONET", "https://eonet.gsfc.nasa.gov/api/v3/events?limit=1", "map"),
     ("NASA FIRMS", "https://firms.modaps.eosdis.nasa.gov/api/", "map"),
     ("NWS alerts", "https://api.weather.gov/alerts/active?status=actual&severity=Extreme", "map", {"plain": True}),
@@ -469,6 +469,7 @@ class Intel:
             Job("filings", "SEC 8-K filings", self.job_filings, 600, 6 * H, needs="SEC_USER_AGENT"),
             Job("earnings", "Earnings calendar", self.job_earnings, 12 * H, 48 * H, needs="FINNHUB_API_KEY"),
             Job("predictions", "Prediction markets", self.job_predictions, 600, 2 * H),
+            Job("world", "World events map", self.job_world, 900, 3 * H),
         ]
 
     # bookkeeping -------------------------------------------------------------
@@ -757,6 +758,21 @@ class Intel:
         if not rows:
             raise RuntimeError(f"no prediction markets: {errors}")
         return sorted(rows, key=lambda r: -(r["volume_24h"] or 0))[:40]
+
+    async def job_world(self) -> dict:
+        """Each source stands alone: the map shows whatever answered, and names what did not."""
+        events, errors, counts = [], {}, {}
+        async with net.client(timeout=45) as c:
+            for name, fetch, cap in world.SOURCES:
+                try:
+                    rows = world.trim(await fetch(c), cap)
+                    counts[name] = len(rows)
+                    events += rows
+                except Exception as e:  # noqa: BLE001
+                    errors[name] = f"{type(e).__name__}: {e}"[:160]
+        if not counts:
+            raise RuntimeError(f"no world event source answered: {errors}")
+        return {"events": sorted(events, key=lambda r: -r["time"]), "counts": counts, "errors": errors}
 
 
 DEFAULT_COINS = ["bitcoin", "ethereum", "solana", "ripple", "binancecoin", "dogecoin", "cardano", "chainlink"]

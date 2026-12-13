@@ -104,6 +104,15 @@ the monthly Tiingo allowance). Override the lists under `[intel]` in `config.tom
 Tests run every job against a stand-in internet (`tests/fakes.py`), so `pytest` needs no
 network.
 
+## World events map
+
+One panel maps the last week of earthquakes (USGS, magnitude 4.5 and up), wildfires, storms
+and volcanoes (NASA EONET), orange and red disaster alerts (GDACS) and severe US weather
+warnings (National Weather Service). None needs a key. The `world` job in
+`dashboard/intel.py` reads all four every 15 minutes and keeps whatever answered. The base
+map is drawn from country outlines bundled with the page (Natural Earth, public domain, via
+the `world-atlas` package), so no map tile service is involved.
+
 ## API
 
 | Endpoint | What |
@@ -118,6 +127,7 @@ network.
 | `GET /api/live/{channel}` | current live video for a configured channel |
 | `POST /api/refresh` | run every job once now |
 | `GET /api/intel` | every market-intelligence gauge, with the age and state of each |
+| `GET /api/world?hours=72` | map events from the last N hours, with layer names and per-source errors |
 | `GET /api/health` | job freshness, host reachability, server memory, swap and disk |
 | `POST /api/intel/refresh/{job}` | run one gauge job now |
 
