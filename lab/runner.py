@@ -54,11 +54,18 @@ def test_file(path: Path, store: Store, settings, entries: list[dict] | None = N
             "per_day_sharpe": res["oos"]["per_day_sharpe"], **verdict, "result": res}
 
 
-def run_new(store: Store, settings, folder: Path = STRATEGY_DIR) -> list[dict]:
-    """Tests every strategy file whose exact contents are not in the ledger yet."""
+def pending(store: Store, folder: Path = STRATEGY_DIR) -> list[Path]:
+    entries = ledger.load(store)
+    return [p for p in strategy_files(folder) if not ledger.seen(entries, engine.file_hash(p))]
+
+
+def run_new(store: Store, settings, folder: Path = STRATEGY_DIR, only: str | None = None) -> list[dict]:
+    """Tests every strategy file whose exact contents are not in the ledger yet (or just `only`)."""
     entries = ledger.load(store)
     done = []
     for path in strategy_files(folder):
+        if only is not None and path.name != only:
+            continue
         h = engine.file_hash(path)
         if ledger.seen(entries, h):
             continue
