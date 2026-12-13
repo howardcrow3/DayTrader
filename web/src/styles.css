@@ -415,3 +415,11 @@ a:hover { text-decoration-color: var(--ember); }
 .signal-detail { font-size: 12px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .panel-note { font-size: 11px; }
 .link { color: var(--ink-muted); text-decoration: underline; text-underline-offset: 3px; font-size: inherit; } .link:hover { color: var(--ink); }
+
+/* The brief: one headline line, then labelled sentences. */
+.brief-head { font-size: 17px; line-height: 1.35; margin: 2px 0 12px; color: var(--ink); max-width: 90ch; }
+.brief-lines { margin: 0; display: grid; gap: 7px; }
+.brief-lines > div { display: grid; grid-template-columns: 76px 1fr; gap: 12px; align-items: baseline; }
+.brief-lines dt { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-faint); }
+.brief-lines dd { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-muted); max-width: 110ch; }
+@media (max-width: 640px) { .brief-lines > div { grid-template-columns: 1fr; gap: 1px; } }
