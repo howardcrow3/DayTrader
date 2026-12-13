@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(lab/gates.toml)",
+      "Write(lab/gates.toml)",
+      "Edit(lab/gates.py)",
+      "Write(lab/gates.py)",
+      "Edit(lab/stats.py)",
+      "Write(lab/stats.py)",
+      "Edit(lab/ledger.py)",
+      "Write(lab/ledger.py)",
+      "Bash(*gates.toml*)",
+      "Bash(*lab/gates.py*)",
+      "Bash(*lab/stats.py*)",
+      "Bash(*lab/ledger.py*)",
+      "Bash(*ledger.json*)",
+      "Bash(*alpaca.markets/v2/orders*)",
+      "Edit(lab/engine.py)",
+      "Write(lab/engine.py)",
+      "Bash(*lab/engine.py*)"
+    ]
+  }
+}

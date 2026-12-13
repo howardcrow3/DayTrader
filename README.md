@@ -9,6 +9,9 @@ dragged by their title and resized; the arrangement is saved in the browser.
 Phones get a single stacked column. Click any tile, row, story or indicator for
 a detail view.
 
+Also here: `lab/`, a research lab where Claude proposes strategies and plain
+code backtests them (no trading). See [lab/README.md](lab/README.md).
+
 ## Run it
 
 ```bash

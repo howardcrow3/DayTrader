@@ -1,0 +1,28 @@
+# Lab settings. Secrets never go here: ALPACA_KEY_ID, ALPACA_SECRET_KEY,
+# SEC_USER_AGENT and LAB_S3_BUCKET come from the environment (.env on the server).
+
+[store]
+# Local cache. Everything written here is also uploaded to S3 when
+# LAB_S3_BUCKET is set, and read back from S3 when the local copy is missing.
+data_dir = "data/lab"
+# false: keep nothing on local disk, read and write S3 only (set LAB_KEEP_LOCAL=0)
+keep_local = true
+prefix = "lab"
+
+[data]
+# Alpaca's free plan has daily bars from 2016; this covers 2020 and 2022.
+history_start = "2016-01-01"
+# Symbols checked by `python -m lab check-delisted`.
+delisted_probe = ["SIVB", "BBBY", "FRC", "SBNY", "TWTR"]
+# DoltHub database used to fill symbols Alpaca has no bars for.
+# Tiingo free plan: 500 distinct tickers a month, shared with the dashboard
+tiingo_monthly_budget = 200
+dolthub_db = "post-no-preference/stocks"
+
+[backtest]
+# Decide after the close of day d, trade at the close of d+1, earn from d+1 on.
+execution_lag_days = 1
+folds = 4
+train_fraction = 0.7
+# Dates checked by the look-ahead test (rerun on data cut at each date).
+lookahead_checks = 6
