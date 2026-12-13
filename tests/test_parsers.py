@@ -69,3 +69,20 @@ def test_parse_equibles_congress_rows():
     assert t[0]["chamber"] == "House" and t[0]["side"] == "buy" and t[0]["amount"] == "$1,001 - $15,000"
     assert t[0]["owner"] == "Self" and t[0]["value"] == (1001 + 15000) / 2
     assert t[1]["chamber"] == "Senate" and t[1]["side"] == "sell"
+
+
+def test_match_bioguide_by_name():
+    from dashboard.sources import congress
+    yml = """
+- id: {bioguide: S000168}
+  name: {first: Maria, middle: Elvira, last: Salazar, official_full: María Elvira Salazar}
+- id: {bioguide: T000490}
+  name: {first: David, last: Taylor}
+- id: {bioguide: T000001}
+  name: {first: Jean, last: Taylor}
+"""
+    idx = congress.parse_legislators(yml)
+    assert congress.match_bioguide("Maria Elvira Salazar", idx) == "S000168"
+    assert congress.match_bioguide("David J. Taylor", idx) == "T000490"
+    assert congress.match_bioguide("Pat Taylor", idx) is None  # two Taylors, no first-name match
+    assert congress.match_bioguide("", idx) is None

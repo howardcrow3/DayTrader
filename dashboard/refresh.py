@@ -323,7 +323,14 @@ class Refresher:
                 try:
                     rows = await congress.fetch_equibles(c, eq_key, self.cfg["quotes"].get("watchlist", []),
                                                          max_tickers=icfg.get("equibles_tickers", 20))
+                    if time.time() - (self.store.updated_at("legislators") or 0) > 86400 or not self.store.get("legislators"):
+                        try:
+                            self.store.put("legislators", await congress.fetch_legislators(c))
+                        except Exception as e:  # noqa: BLE001
+                            errors["legislators"] = str(e)[:200]
+                    index = self.store.get("legislators", {})
                     for t in congress.parse_equibles(rows):
+                        t["bioguide"] = congress.match_bioguide(t["who"], index)  # for committee matching
                         trades.setdefault(t["id"], t)
                 except Exception as e:  # noqa: BLE001
                     errors["House"] = errors["Senate"] = f"Equibles: {str(e)[:180]}"
@@ -346,7 +353,7 @@ class Refresher:
             await self._fill_sectors(c, os.environ.get("SEC_USER_AGENT"), {t["symbol"] for t in kept},
                                      self.store.get("ticker_ciks", {}))
         self.rebuild_insiders()
-        if len([k for k in errors if k != "committees"]) == 2:
+        if len([k for k in errors if k not in ("committees", "legislators")]) == 2:
             self._fail("congress", str(errors))
         else:
             self._ok("congress", count=len(kept), errors=errors)

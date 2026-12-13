@@ -19,6 +19,7 @@ import httpx
 FMP_URL = "https://financialmodelingprep.com/stable/{endpoint}?page={page}&limit=100&apikey={key}"
 COMMITTEES_URL = "https://raw.githubusercontent.com/unitedstates/congress-legislators/main/committees-current.yaml"
 MEMBERSHIP_URL = "https://raw.githubusercontent.com/unitedstates/congress-legislators/main/committee-membership-current.yaml"
+LEGISLATORS_URL = "https://raw.githubusercontent.com/unitedstates/congress-legislators/main/legislators-current.yaml"
 
 AMOUNT_RE = re.compile(r"\$?([\d,]+)(?:\s*-\s*\$?([\d,]+))?")
 
@@ -210,3 +211,49 @@ async def fetch_equibles(client: httpx.AsyncClient, key: str, watch: list[str], 
         r.raise_for_status()
         rows += r.json().get("data", [])
     return rows
+
+
+# --- member names -> bioguide ids (Equibles gives names, committees are keyed by bioguide) ---
+def _norm(text: str) -> list[str]:
+    return [w for w in re.sub(r"[^a-z ]", " ", (text or "").lower()).split() if len(w) > 1 and w not in ("jr", "sr", "ii", "iii")]
+
+
+def parse_legislators(legislators_yaml: str) -> dict:
+    """{"full": {"first last": bioguide}, "last": {last: [(first words, bioguide), ...]}}."""
+    y = _yaml()
+    full: dict[str, str] = {}
+    last: dict[str, list] = {}
+    for p in y.safe_load(legislators_yaml) or []:
+        bid = (p.get("id") or {}).get("bioguide")
+        n = p.get("name") or {}
+        if not bid or not n.get("last"):
+            continue
+        for variant in (n.get("official_full"), f"{n.get('first', '')} {n.get('last', '')}",
+                        f"{n.get('nickname', '')} {n.get('last', '')}" if n.get("nickname") else None):
+            if variant:
+                full[" ".join(_norm(variant))] = bid
+        ln = " ".join(_norm(n["last"]))
+        last.setdefault(ln, []).append((_norm(f"{n.get('first', '')} {n.get('nickname', '')} {n.get('middle', '')}"), bid))
+    return {"full": full, "last": last}
+
+
+def match_bioguide(name: str, index: dict) -> str | None:
+    words = _norm(name)
+    if not words:
+        return None
+    hit = index.get("full", {}).get(" ".join(words))
+    if hit:
+        return hit
+    for i in range(len(words) - 1, 0, -1):  # try the longest trailing last name first ("de la Cruz")
+        cands = index.get("last", {}).get(" ".join(words[i:]), [])
+        firsts = set(words[:i])
+        same = [b for f, b in cands if firsts & set(f)] or (cands if len(cands) == 1 else [])
+        if len(same) == 1:
+            return same[0] if isinstance(same[0], str) else same[0][1]
+    return None
+
+
+async def fetch_legislators(client: httpx.AsyncClient) -> dict:
+    r = await client.get(LEGISLATORS_URL)
+    r.raise_for_status()
+    return parse_legislators(r.text)
