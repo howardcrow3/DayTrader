@@ -179,7 +179,7 @@ def alpaca_symbols(store: Store) -> set[str]:
 def fill_delisted(store: Store, symbols: list[str], db: str, start: str = "2016-01-01",
                   max_symbols: int = 25, tiingo_token: str | None = None, tiingo_budget: int = 200,
                   tiingo_per_hour: int = 20, tiingo_per_day: int = 300,
-                  today: dt.date | None = None, now: float | None = None) -> pd.DataFrame:
+                  aliases: dict[str, str] | None = None, today: dt.date | None = None, now: float | None = None) -> pd.DataFrame:
     """Adds bars for symbols Alpaca has none for (mostly delisted names).
 
     Tiingo first (adjusted prices, keeps delisted tickers) while this month's
@@ -200,7 +200,11 @@ def fill_delisted(store: Store, symbols: list[str], db: str, start: str = "2016-
     used = usage.get(month, [])
     now = time.time() if now is None else now
     calls = [t for t in usage.get("calls", []) if t > now - 86400]  # epoch seconds of Tiingo calls, last 24h
-    todo = [s for s in symbols if s not in have and s not in set(fill["symbol"]) and s not in tried]
+    # A failed company's ticker often changes before it delists (BBBY -> BBBYQ, FRC -> FRCB), and
+    # Tiingo files its history under the last one. aliases maps our symbol to that ticker.
+    aliases = aliases or {}
+    todo = [s for s in symbols if s not in have and s not in set(fill["symbol"])
+            and (s not in tried or (s in aliases and f"{s}>{aliases[s]}" not in tried))]
     dolt_failures = 0
     for sym in todo[:max_symbols]:
         df = None
@@ -209,7 +213,9 @@ def fill_delisted(store: Store, symbols: list[str], db: str, start: str = "2016-
                 log.info("tiingo: rate cap reached (%d/hour, %d/day); the rest waits for the next run",
                          tiingo_per_hour, tiingo_per_day)
                 break
-            df = tiingo_daily.bars(sym, tiingo_token, start)
+            df = tiingo_daily.bars(aliases.get(sym, sym), tiingo_token, start)
+            if df is not None and len(df):
+                df = df.assign(symbol=sym)
             calls.append(now)
             if sym not in used:
                 used.append(sym)
@@ -233,7 +239,9 @@ def fill_delisted(store: Store, symbols: list[str], db: str, start: str = "2016-
             fill = pd.concat([fill, df], ignore_index=True)
             store.put_frame("bars/dolthub/fill.parquet", fill)
         else:
-            tried.append(sym)
+            tried.append(f"{sym}>{aliases[sym]}" if sym in aliases else sym)
+            if sym not in tried:
+                tried.append(sym)
             store.put_json("bars/dolthub/empty.json", tried)
     if len(todo) > max_symbols:
         log.info("fill: %d symbols left for later runs", len(todo) - max_symbols)

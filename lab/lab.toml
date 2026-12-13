@@ -21,6 +21,8 @@ tiingo_monthly_budget = 200
 tiingo_per_hour = 20
 tiingo_per_day = 300
 fill_max_symbols = 20
+# Last ticker a failed company traded under, where Tiingo keeps its history
+tiingo_aliases = { BBBY = "BBBYQ", FRC = "FRCB" }
 dolthub_db = "post-no-preference/stocks"
 
 [backtest]

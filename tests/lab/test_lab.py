@@ -452,3 +452,20 @@ def test_breadth_needs_history_and_reads_back_from_the_store(tmp_path):
     out = breadth.write(store, tmp_path, today=close.index[-1].date(), min_price=5.0)
     assert out["universe"] == 30 and store.get_json(breadth.KEY)["as_of"] == out["as_of"]
     assert (tmp_path / breadth.KEY).exists()
+
+
+def test_fill_retries_an_empty_symbol_under_its_alias(tmp_path, monkeypatch):
+    from lab import data
+    from lab.sources import dolthub, tiingo_daily
+    store = _fill_store(tmp_path)
+    store.put_json("bars/dolthub/empty.json", ["BBBY"])     # tried before under its own ticker
+    asked = []
+
+    def fake(sym, *a, **k):
+        asked.append(sym)
+        return pd.DataFrame([("2023-01-03", sym, 1.0, 1.0, 1.0, 1.0, 1.0)], columns=tiingo_daily.COLUMNS)
+
+    monkeypatch.setattr(tiingo_daily, "bars", fake)
+    monkeypatch.setattr(dolthub, "bars", lambda *a, **k: None)
+    fill = data.fill_delisted(store, ["BBBY"], "db", tiingo_token="t", aliases={"BBBY": "BBBYQ"})
+    assert asked == ["BBBYQ"] and list(fill["symbol"]) == ["BBBY"]
