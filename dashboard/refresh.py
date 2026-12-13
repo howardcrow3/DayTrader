@@ -127,7 +127,7 @@ class Refresher:
     async def refresh_market_fallback(self) -> None:
         start = (dt.date.today() - dt.timedelta(days=MARKET_FRED_START_DAYS)).isoformat()
         out = {}
-        async with net.client() as c:
+        async with net.client(timeout=90)  # FRED can take 10-20s from cloud servers as c:
             for m in self.cfg["markets"]:
                 if not m.get("fred"):
                     continue
@@ -142,14 +142,14 @@ class Refresher:
                             "points": [], "source": "fred", "delayed": True, "as_of": d1,
                         }
                 except Exception as e:  # noqa: BLE001
-                    log.info("FRED fallback %s: %s", m["fred"], e)
+                    log.info("FRED fallback %s: %s: %s", m["fred"], type(e).__name__, e)
         if out:
             self.store.put("market_fallback", out)
 
     # macro -----------------------------------------------------------------
     async def refresh_macro(self) -> None:
         cards, errors = [], {}
-        async with net.client() as c:
+        async with net.client(timeout=90) as c:
             for item in self.cfg["macro"]:
                 try:
                     obs = await fred.fetch_series(c, item["fred"], MACRO_START)
