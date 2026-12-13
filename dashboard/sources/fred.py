@@ -65,3 +65,19 @@ async def fetch_series(client: httpx.AsyncClient, series_id: str, start: str) ->
                             headers={"User-Agent": f"python-httpx/{httpx.__version__}"})
     resp.raise_for_status()
     return parse_csv(resp.text)
+
+
+async def fetch_chart(client: httpx.AsyncClient, series_id: str, symbol: str, rng: str) -> dict:
+    """End-of-day index history from FRED for the detail chart (no intraday)."""
+    back = {"1d": 14, "5d": 14, "1mo": 35, "6mo": 185, "1y": 370, "5y": 5 * 366, "max": 40 * 366}.get(rng, 370)
+    start = (dt.date.today() - dt.timedelta(days=back)).isoformat()
+    obs = await fetch_series(client, series_id, start)
+    if not obs:
+        raise ValueError(f"no FRED data for {series_id}")
+    points = [[dt.datetime.fromisoformat(d).replace(hour=21, tzinfo=dt.timezone.utc).timestamp(), v] for d, v in obs]
+    price = points[-1][1]
+    prev = points[-2][1] if len(points) > 1 else None
+    return {"symbol": symbol, "name": None, "price": price, "prev_close": prev,
+            "change": price - prev if prev else None, "change_pct": (price - prev) / prev * 100 if prev else None,
+            "currency": None, "time": points[-1][0], "high": None, "low": None, "volume": None,
+            "points": points, "source": "fred", "delayed": True, "as_of": obs[-1][0], "range": rng}

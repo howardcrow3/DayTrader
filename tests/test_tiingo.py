@@ -28,3 +28,15 @@ def test_symbol_budget_keeps_watchlist_and_caps_extras():
 def test_symbol_budget_resets_each_month():
     keep, rec = tiingo.within_symbol_budget({"month": "2000-01", "symbols": ["A", "B", "C"]}, ["X"], [], cap=1)
     assert keep == ["X"]
+
+
+def test_parse_prices_keeps_last_session_and_previous_close():
+    from dashboard.sources import tiingo
+    rows = [{"date": "2026-12-10T20:55:00.000Z", "close": 100.0},
+            {"date": "2026-12-11T14:35:00.000Z", "close": 101.0},
+            {"date": "2026-12-11T20:55:00.000Z", "close": 102.0},
+            {"date": "bad", "close": 5}, {"date": "2026-12-11T21:00:00.000Z", "close": None}]
+    pts, prev = tiingo.parse_prices(rows, keep_days=1)
+    assert [p[1] for p in pts] == [101.0, 102.0] and prev == 100.0
+    pts, prev = tiingo.parse_prices(rows)
+    assert len(pts) == 3 and prev is None

@@ -16,7 +16,7 @@ from . import net
 from .config import database_path, load_config, load_env
 from .db import Store
 from .refresh import Refresher, market_session
-from .sources import yahoo
+from .sources import fred, tiingo, yahoo
 
 STATIC = Path(__file__).parent / "static"
 log = logging.getLogger("dashboard")
@@ -87,6 +87,37 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
             items = [i for i in items if symbol in i["tickers"]][:limit]
         return items
 
+    async def fetch_any_chart(symbol: str, rng: str) -> dict:
+        """Yahoo first, unless the quotes come from Tiingo (cloud servers, where Yahoo refuses requests).
+        Indices use FRED end-of-day data, or the ETF named as `proxy` in config.toml; stocks and ETFs use Tiingo."""
+        token = os.environ.get("TIINGO_API_KEY")
+        market = next((m for m in cfg["markets"] if m["symbol"] == symbol), None)
+
+        async def alternative(c):
+            if market and market.get("fred"):
+                return await fred.fetch_chart(c, market["fred"], symbol, rng)
+            if market and market.get("proxy") and token:
+                d = await tiingo.fetch_chart(c, market["proxy"], rng, token)
+                return {**d, "symbol": symbol, "name": f"Shown via {market['proxy']} (ETF that tracks it)", "proxy": market["proxy"]}
+            if token and not market:
+                return await tiingo.fetch_chart(c, symbol, rng, token)
+            raise ValueError("no source other than Yahoo for this symbol")
+
+        tiingo_first = os.environ.get("QUOTES_PROVIDER") == "tiingo"
+        async with net.client(timeout=60) as c:
+            first, second = (alternative, None) if tiingo_first else (None, alternative)
+            try:
+                if first:
+                    return await first(c)
+                return await yahoo.fetch_chart(c, symbol, rng)
+            except Exception as e1:  # noqa: BLE001
+                try:
+                    if second:
+                        return await second(c)
+                    return await yahoo.fetch_chart(c, symbol, rng)
+                except Exception as e2:  # noqa: BLE001
+                    raise RuntimeError(f"{e1}; then {e2}") from e2
+
     @app.get("/api/chart/{symbol}")
     async def chart(symbol: str, range: str = Query("1d", pattern="^(1d|5d|1mo|6mo|1y|5y|max)$")):
         key = (symbol, range)
@@ -95,8 +126,7 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         if hit and time.time() - hit[0] < ttl:
             return hit[1]
         try:
-            async with net.client() as c:
-                data = await yahoo.fetch_chart(c, symbol, range)
+            data = await fetch_any_chart(symbol, range)
         except Exception as e:  # noqa: BLE001
             if hit:
                 return {**hit[1], "stale": True}

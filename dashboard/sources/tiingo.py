@@ -84,3 +84,56 @@ def within_symbol_budget(month_seen: dict, symbols: list[str], priority: list[st
             seen.add(s)
             keep.append(s)
     return keep, {"month": month, "symbols": sorted(seen)}
+
+
+# --- charts for the detail view ---------------------------------------------------------
+DAILY_URL = "https://api.tiingo.com/tiingo/daily/{t}/prices"
+IEX_PRICES_URL = "https://api.tiingo.com/iex/{t}/prices"
+# range -> (endpoint, days back, resample frequency, trading days kept for intraday)
+CHART_RANGES = {
+    "1d": ("iex", 6, "5min", 1),
+    "5d": ("iex", 9, "15min", 5),
+    "1mo": ("iex", 32, "1hour", None),
+    "6mo": ("daily", 183, "daily", None),
+    "1y": ("daily", 366, "daily", None),
+    "5y": ("daily", 5 * 366, "weekly", None),
+    "max": ("daily", 40 * 366, "monthly", None),
+}
+
+
+def parse_prices(rows: list[dict], keep_days: int | None = None) -> tuple[list, float | None]:
+    """Tiingo price rows -> ([[unix ts, close], ...], previous session's close for 1-day charts)."""
+    pts = []
+    for r in rows or []:
+        ts, close = _ts(r.get("date")), r.get("close")
+        if ts is not None and close is not None:
+            pts.append([ts, close])
+    prev = None
+    if keep_days:
+        days = sorted({dt.datetime.fromtimestamp(t, dt.timezone.utc).date() for t, _ in pts})
+        if days:
+            keep = set(days[-keep_days:])
+            before = [p for p in pts if dt.datetime.fromtimestamp(p[0], dt.timezone.utc).date() < min(keep)]
+            prev = before[-1][1] if before else None
+            pts = [p for p in pts if dt.datetime.fromtimestamp(p[0], dt.timezone.utc).date() in keep]
+    return pts, prev
+
+
+async def fetch_chart(client: httpx.AsyncClient, symbol: str, rng: str, token: str) -> dict:
+    kind, back, freq, keep = CHART_RANGES.get(rng, CHART_RANGES["1y"])
+    start = (dt.date.today() - dt.timedelta(days=back)).isoformat()
+    url = (IEX_PRICES_URL if kind == "iex" else DAILY_URL).format(t=to_tiingo(symbol))
+    resp = await client.get(url, params={"startDate": start, "resampleFreq": freq},
+                            headers={"Authorization": f"Token {token}", "Content-Type": "application/json"})
+    resp.raise_for_status()
+    points, prev = parse_prices(resp.json(), keep)
+    if not points:
+        raise ValueError(f"no Tiingo prices for {symbol}")
+    price = points[-1][1]
+    change = pct = None
+    if prev:
+        change = price - prev
+        pct = change / prev * 100
+    return {"symbol": symbol, "name": None, "price": price, "prev_close": prev, "change": change, "change_pct": pct,
+            "currency": "USD", "time": points[-1][0], "high": None, "low": None, "volume": None,
+            "points": points, "source": "tiingo", "range": rng}

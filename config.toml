@@ -32,6 +32,7 @@ fred = "SP500"
 [[markets]]
 label = "S&P futures"
 symbol = "ES=F"
+proxy = "SPY"         # ETF used for the chart when Yahoo is unavailable
 
 [[markets]]
 label = "Nasdaq"
@@ -46,6 +47,7 @@ fred = "DJIA"
 [[markets]]
 label = "Russell 2000"
 symbol = "^RUT"
+proxy = "IWM"         # ETF used for the chart when Yahoo is unavailable
 
 [[markets]]
 label = "VIX"
@@ -67,6 +69,7 @@ unit = "%"
 [[markets]]
 label = "Dollar index"
 symbol = "DX-Y.NYB"
+proxy = "UUP"         # ETF used for the chart when Yahoo is unavailable
 
 [[markets]]
 label = "WTI crude"
@@ -76,6 +79,7 @@ fred = "DCOILWTICO"
 [[markets]]
 label = "Gold"
 symbol = "GC=F"
+proxy = "GLD"         # ETF used for the chart when Yahoo is unavailable
 
 [[markets]]
 label = "Bitcoin"
