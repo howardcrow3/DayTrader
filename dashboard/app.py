@@ -12,7 +12,7 @@ from fastapi import Request, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import brief, geo, monitors, net, public_api, signals
+from . import brief, brief_ai, geo, monitors, net, public_api, risk, signals
 from .config import database_path, load_config, load_env
 from .db import Store
 from .intel import Intel, extra_symbols
@@ -29,6 +29,28 @@ def render_welcome(proxy_prefix: str = "/oauth2", redirect: str = "/") -> str:
 log = logging.getLogger("dashboard")
 
 
+def ticker_stats(closes: list[float], live: float | None = None) -> dict | None:
+    """Plain facts from daily closes, oldest first. `live` is today's price when there is one."""
+    if len(closes) < 30:
+        return None
+    last = live or closes[-1]
+
+    def back(days: int) -> float | None:
+        return round((last / closes[-days - 1] - 1) * 100, 2) if len(closes) > days and closes[-days - 1] else None
+
+    def avg(n: int) -> float | None:
+        return round(sum(closes[-n:]) / n, 2) if len(closes) >= n else None
+
+    year = closes[-252:] + [last]
+    hi, lo = max(year), min(year)
+    rets = [closes[i] / closes[i - 1] - 1 for i in range(len(closes) - 30, len(closes)) if closes[i - 1]]
+    mean = sum(rets) / len(rets)
+    vol = (sum((r - mean) ** 2 for r in rets) / (len(rets) - 1)) ** 0.5 * (252 ** 0.5) * 100
+    return {"last": round(last, 2), "week": back(5), "month": back(21), "quarter": back(63), "year": back(252),
+            "high": round(hi, 2), "low": round(lo, 2), "range_pos": round((last - lo) / (hi - lo) * 100) if hi > lo else None,
+            "from_high": round((last / hi - 1) * 100, 1), "avg50": avg(50), "avg200": avg(200), "vol30": round(vol, 1), "days": len(closes)}
+
+
 def create_app(cfg: dict | None = None, store: Store | None = None, background: bool = True) -> FastAPI:
     load_env()
     cfg = cfg or load_config()
@@ -40,7 +62,7 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         tasks = [asyncio.create_task(refresher.run_forever()), asyncio.create_task(intel.run_forever()),
-                 asyncio.create_task(watch_monitors())] if background else []
+                 asyncio.create_task(watch_monitors()), asyncio.create_task(write_brief())] if background else []
         yield
         for task in tasks:
             task.cancel()
@@ -238,10 +260,16 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         cutoff = now - max(1, min(hours, 24 * 30)) * 3600
         events = [e for e in data["events"] if e["time"] >= cutoff and (e.get("expires") or now + 1) > now]
         m = intel.meta.get("world", {})
-        if now - heat_cache.get("at", 0) > 300:  # the headlines change slowly; do not rescan them on every poll
-            heat_cache.update(at=now, rows=geo.news_heat(store.list_news(limit=5000), now))
+        heat = world_heat(now)
         return {"events": events, "layers": world.LAYERS, "counts": data["counts"], "errors": data["errors"],
-                "age": (now - m["at"]) if m.get("at") else None, "now": now, "countries": heat_cache["rows"]}
+                "age": (now - m["at"]) if m.get("at") else None, "now": now, "countries": heat["rows"], "risk": heat["risk"]}
+
+    def world_heat(now: float) -> dict:
+        if now - heat_cache.get("at", 0) > 300:  # the headlines change slowly; do not rescan them on every poll
+            news = store.list_news(limit=5000)
+            heat_cache.update(at=now, rows=geo.news_heat(news, now),
+                              risk=risk.build(news, (intel.data("world") or {}).get("events", []), intel.data("predictions") or [], now))
+        return heat_cache
 
     signal_cache: dict = {}
 
@@ -263,8 +291,44 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         tiles = [{**m, "quote": with_fallback(quotes, m["symbol"])} for m in cfg["markets"]]
         sectors = [{**s, "quote": quotes.get(s["symbol"])} for s in cfg.get("sectors", {}).get("items", [])]
         watch = set(cfg["quotes"].get("watchlist", [])) | {t["symbol"] for t in store.get("trending", [])}
-        return brief.build(tiles, sectors, intel.data, store.get("calendar", []), store.get("stories", []),
-                           current_signals(), watch, time.time())
+        now = time.time()
+        b = brief.build(tiles, sectors, intel.data, store.get("calendar", []), store.get("stories", []),
+                        current_signals(), watch, now)
+        b["written"] = brief_ai.current(store.get("brief_ai"), b, now)
+        return b
+
+    @app.get("/api/ticker/{symbol}")
+    async def ticker_card(symbol: str):
+        """What a year of daily closes says about one stock: returns, range, averages, how jumpy it is."""
+        sym = symbol.upper()
+        if not monitors.SYMBOL.match(sym) or sym.startswith("^") or "=" in sym:
+            return {"symbol": sym, "stats": None, "why": "Daily history is only kept for stocks and funds."}
+        try:
+            async with net.client(timeout=30) as c:
+                closes = await intel.daily(c, sym, days=400)
+        except Exception as e:  # noqa: BLE001
+            return {"symbol": sym, "stats": None, "why": f"Daily history is unavailable right now ({type(e).__name__})."}
+        live = (store.get("quotes", {}).get(sym) or {}).get("price")
+        return {"symbol": sym, "stats": ticker_stats(closes, live), "why": None if closes else "Daily history needs a Tiingo key on the server.",
+                "monitors": [m for m in store.get("monitors", []) if m.get("symbol") == sym]}
+
+    async def write_brief():
+        """Keep the written paragraph current. Does nothing without an Anthropic credential."""
+        bcfg = cfg.get("brief", {})
+        if not bcfg.get("written", True):
+            return
+        writer = brief_ai.Writer(bcfg.get("model", "claude-haiku-5-5"))
+        await asyncio.sleep(150)            # after the first refreshes
+        while True:
+            try:
+                if not writer.available():
+                    return
+                now = time.time()
+                facts = brief_ai.facts(daily_brief(), current_signals(), store.get("stories", []), world_heat(now)["risk"])
+                await brief_ai.refresh(store, writer, facts, now, bcfg.get("every_hours", 4))
+            except Exception:  # noqa: BLE001 - the rule-built brief is always there
+                log.exception("written brief failed")
+            await asyncio.sleep(900)
 
     def brief_now() -> dict:
         return daily_brief()

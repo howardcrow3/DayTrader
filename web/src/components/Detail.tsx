@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type CalEvent, type InsiderItem, type Overview, type Quote } from "../api";
 import { useOpenDetail, type DetailTarget } from "../detail";
@@ -64,6 +64,17 @@ function QuoteDetail({ symbol, label, unit, overview }: { symbol: string; label?
   const today = new Date().toISOString().slice(0, 10);
   const earn = (intel?.earnings ?? []).filter((e) => e.symbol === symbol && e.date >= today).sort((x, y) => x.date.localeCompare(y.date))[0];
   const eightK = (intel?.filings ?? []).filter((f) => f.symbol === symbol).slice(0, 6);
+  const isStock = /^[A-Z][A-Z0-9.-]{0,9}$/.test(symbol);
+  const card = useQuery({ queryKey: ["ticker", symbol], queryFn: () => api.ticker(symbol), enabled: isStock, staleTime: 3_600_000 }).data;
+  const st = card?.stats;
+  const qc = useQueryClient();
+  const [watching, setWatching] = useState<string | null>(null);
+  const watch = async (move: number) => {
+    try { await api.addMonitor({ kind: "move", symbol, op: "above", value: String(move), words: "", only: "" }); setWatching(`You will get an alert when ${symbol} moves ${move}% in a day.`); }
+    catch (e) { setWatching(e instanceof Error ? e.message : "Could not add that."); }
+    qc.invalidateQueries({ queryKey: ["monitors"] });
+  };
+  const pc = (n: number | null | undefined) => n == null ? "–" : <span className={n >= 0 ? "up" : "down"}>{n >= 0 ? "+" : ""}{n.toFixed(1)}%</span>;
   return (
     <>
       <header className="d-head">
@@ -92,6 +103,35 @@ function QuoteDetail({ symbol, label, unit, overview }: { symbol: string; label?
         <Stat k="Volume" v={compact(q?.volume)} />
         <Stat k="Source" v={<span className="small">{q?.source ?? "–"}{q?.delayed ? " (EOD)" : ""}</span>} />
       </div>
+      {st && (
+        <section>
+          <h3>The past year</h3>
+          <div className="stats">
+            <Stat k="1 week" v={pc(st.week)} />
+            <Stat k="1 month" v={pc(st.month)} />
+            <Stat k="3 months" v={pc(st.quarter)} />
+            <Stat k="1 year" v={pc(st.year)} />
+            <Stat k="From 52-week high" v={pc(st.from_high)} />
+            <Stat k="50-day average" v={st.avg50 == null ? "–" : <>{fmtPrice(st.avg50, unit)} <span className={`small ${st.last >= st.avg50 ? "up" : "down"}`}>{st.last >= st.avg50 ? "above" : "below"}</span></>} />
+            <Stat k="200-day average" v={st.avg200 == null ? "–" : <>{fmtPrice(st.avg200, unit)} <span className={`small ${st.last >= st.avg200 ? "up" : "down"}`}>{st.last >= st.avg200 ? "above" : "below"}</span></>} />
+            <Stat k="Swing (30-day, yearly rate)" v={`${st.vol30.toFixed(0)}%`} />
+          </div>
+          {st.range_pos != null && (
+            <div className="range52" title={`52-week range ${fmtPrice(st.low, unit)} to ${fmtPrice(st.high, unit)}`}>
+              <span className="small muted num">{fmtPrice(st.low, unit)}</span>
+              <span className="range52-bar"><span style={{ left: `${st.range_pos}%` }} /></span>
+              <span className="small muted num">{fmtPrice(st.high, unit)}</span>
+            </div>
+          )}
+        </section>
+      )}
+      {isStock && (
+        <p className="small muted watch-row">
+          {watching ?? <>Alert me when {symbol} moves{" "}
+            {[3, 5, 8].map((n, i) => <span key={n}>{i > 0 && ", "}<button className="link" onClick={() => watch(n)}>{n}%</button></span>)} in a day.
+            {(card?.monitors?.length ?? 0) > 0 && ` Watching already: ${card!.monitors!.map((m) => m.label).join("; ")}.`}</>}
+        </p>
+      )}
       {(signal || earn) && (
         <section className="radar">
           {signal && <p className={`radar-line ${signal.tone}`}><span className="signal-kind">Signal</span><span>{signal.title.replace(`${symbol}: `, "")}</span></p>}

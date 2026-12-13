@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { useOpenDetail } from "../detail";
+import { ago } from "../format";
 import { Panel } from "./Panel";
 
 /** Where things stand, in a few sentences built from the numbers on the page. */
@@ -15,6 +16,13 @@ export function Brief() {
         : (
           <div className="brief">
             {data.headline && <p className="brief-head">{data.headline}</p>}
+            {data.written && (
+              <div className="brief-take">
+                <p>{data.written.take}</p>
+                {data.written.watch.length > 0 && <ul>{data.written.watch.map((w, i) => <li key={i}>{w}</li>)}</ul>}
+                <p className="age" title="Written from the facts shown below and nothing else. The lines underneath are assembled by rule.">Written by Claude {ago(data.written.at)}</p>
+              </div>
+            )}
             <dl className="brief-lines">
               {data.lines.map((l) => <div key={l.label}><dt>{l.label}</dt><dd>{l.text}</dd></div>)}
               {data.stories.length > 0 && (

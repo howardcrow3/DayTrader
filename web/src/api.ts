@@ -111,7 +111,7 @@ export interface Breadth {
   market_missing: string | null;
 }
 export interface Signal { id: string; kind: "converge" | "topic" | "gauge" | "odds" | "world" | "lead"; tone: "up" | "down" | "warn" | "flat"; title: string; detail: string; score: number; symbol?: string; story_id?: string; url?: string; streams?: string[] }
-export interface BriefData { date: string; weekday: string; headline: string | null; headline_kind: string | null; lines: { label: string; text: string }[]; stories: { id: string; title: string; outlets: number }[]; signals: number; at: number }
+export interface BriefData { date: string; weekday: string; headline: string | null; headline_kind: string | null; lines: { label: string; text: string }[]; stories: { id: string; title: string; outlets: number }[]; signals: number; at: number; written?: { take: string; watch: string[]; at: number; model?: string } | null }
 export interface IntelData {
   curve: Curve | null; stress: Stress | null; debt: Debt | null; fx: Fx | null; rates: { rows: BankRate[] } | null;
   commodities: { rows: Commodity[] } | null; crypto: Crypto | null; crypto_fng: { value: number; label: string; series: number[] } | null;
@@ -124,7 +124,10 @@ export interface HealthJob { name: string; label: string; state: JobState; age: 
 export interface ProbeRow { name: string; host: string; phase: string; status: number | null; ok: boolean; ms: number; error?: string; needs?: string }
 export interface WorldEvent { id: string; layer: string; title: string; lat: number; lon: number; time: number; severity: 1 | 2 | 3; url: string | null; detail: string; source: string }
 export interface CountryNews { id: string; name: string; lat: number; lon: number; count: number; usual: number; ratio: number | null; headlines: { title: string; link: string | null; source: string | null; published: number }[] }
-export interface World { countries: CountryNews[]; events: WorldEvent[]; layers: Record<string, string>; counts: Record<string, number>; errors: Record<string, string>; age: number | null; now: number }
+export interface CountryRisk { id: string; name: string; lat: number; lon: number; score: number; level: "Calm" | "Watch" | "Elevated" | "High"; drivers: string[]; count: number; headlines: { title: string; link: string | null; source: string | null; published: number; kind: string }[] }
+export interface TickerStats { last: number; week: number | null; month: number | null; quarter: number | null; year: number | null; high: number; low: number; range_pos: number | null; from_high: number; avg50: number | null; avg200: number | null; vol30: number; days: number }
+export interface TickerCard { symbol: string; stats: TickerStats | null; why: string | null; monitors?: Monitor[] }
+export interface World { risk?: CountryRisk[]; countries: CountryNews[]; events: WorldEvent[]; layers: Record<string, string>; counts: Record<string, number>; errors: Record<string, string>; age: number | null; now: number }
 export interface Health {
   now: number; jobs: HealthJob[]; probe: { at?: number; rows?: ProbeRow[] };
   system: { memory?: { total: number; available: number; swap_total: number; swap_free: number }; process_rss?: number; disk?: { total: number; free: number }; database?: number; load?: number };
@@ -161,6 +164,7 @@ export const api = {
   signals: () => get<{ signals: Signal[]; at: number }>("/api/signals"),
   world: (hours: number) => get<World>(`/api/world?hours=${hours}`),
   rerun: (name: string) => fetch(`/api/intel/refresh/${encodeURIComponent(name)}`, { method: "POST" }),
+  ticker: (symbol: string) => get<TickerCard>(`/api/ticker/${encodeURIComponent(symbol)}`),
   monitors: () => get<MonitorData>("/api/monitors"),
   addMonitor: (m: MonitorDraft) => get<Monitor>("/api/monitors", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) }),
   removeMonitor: (id: string) => get<{ removed: string }>(`/api/monitors/${encodeURIComponent(id)}`, { method: "DELETE" }),
