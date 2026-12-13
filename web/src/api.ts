@@ -75,6 +75,47 @@ export interface Overview {
 
 export interface LiveStream { name: string; kind: "youtube" | "youtube_channel" | "link"; video_id?: string; channel_id?: string; live?: boolean; url: string; error?: string }
 
+// --- market intelligence gauges ---------------------------------------------------------
+export type Obs = [string, number];
+export interface CurvePoint { tenor: string; years: number; now: number; month_ago: number | null; year_ago: number | null }
+export interface Spread { latest: number; date: string; inverted: boolean; inverted_days: number; series: Obs[] }
+export interface Curve { as_of: string; points: CurvePoint[]; spread_10y_2y: Spread | null; spread_10y_3m: Spread | null }
+export interface StressCard { id: string; label: string; unit: string; decimals: number; note: string; latest: Obs; prior: Obs; percentile: number | null; level: string | null; series: Obs[] }
+export interface Stress { cards: StressCard[]; score: number | null; label: string | null }
+export interface Debt { as_of: string; total: number; public: number | null; intragov: number | null; change_1d: number; change_30d: number | null; change_1y: number | null; per_second: number | null; series: Obs[] }
+export interface FxPair { pair: string; rate: number; chg_1d: number | null; chg_30d: number | null; series: number[] }
+export interface Fx { as_of: string; pairs: FxPair[]; dollar_1d: number | null }
+export interface BankRate { bank: string; label: string; rate: number; date: string; last_change: string | null; year_ago: number | null; fred: string }
+export interface Commodity { label: string; unit: string; price?: number; date?: string; chg_1d?: number | null; chg_30d?: number | null; chg_1y?: number | null; series?: number[]; source: string; etf?: string; quote?: Quote | null }
+export interface Coin { id: string; symbol: string; name: string; price: number; market_cap: number | null; volume: number | null; chg_24h: number | null; chg_7d: number | null; spark?: number[]; deviation?: number; state?: string }
+export interface Crypto { coins: Coin[]; stablecoins: Coin[] }
+export interface CotRow { code: string; label: string; date: string; net: number; change: number; oi: number | null; net_pct_oi: number | null; percentile: number | null; series: number[] }
+export interface AaiiRow { date: string; bullish: number; neutral: number; bearish: number }
+export interface Aaii { latest: AaiiRow; spread: number; history: AaiiRow[]; averages: { bullish: number; neutral: number; bearish: number } }
+export interface RegimeSignal { name: string; bullish: boolean | null; value: string; rule: string }
+export interface Regime { signals: RegimeSignal[]; bullish: number; known: number; share: number | null; verdict: string | null; mayer: number | null }
+export interface FgPart { key: string; score: number; weight: number; detail: string; note: string }
+export interface FearGreed { score: number; label: string; parts: FgPart[]; missing: string[]; coverage: number; history: [string, number][] }
+export interface Filing { id: string; form: string; company: string; cik: number; symbol: string | null; filed: string; url: string; items: string[]; high: boolean; watched: boolean }
+export interface Earning { symbol: string; date: string; hour: string; eps_est: number | null; eps: number | null; rev_est: number | null; rev: number | null; watched: boolean }
+export interface Prediction { id: string; title: string; url: string; volume_24h: number | null; volume: number | null; end: string | null; markets: number; lead: { question: string; yes: number; outcome: string; chg_1d: number | null; volume_24h: number }; tags: string[] }
+export type JobState = "fresh" | "stale" | "failing" | "pending" | "needs_key";
+export interface IntelData {
+  curve: Curve | null; stress: Stress | null; debt: Debt | null; fx: Fx | null; rates: { rows: BankRate[] } | null;
+  commodities: { rows: Commodity[] } | null; crypto: Crypto | null; crypto_fng: { value: number; label: string; series: number[] } | null;
+  cot: { as_of: string; rows: CotRow[] } | null; aaii: Aaii | null; regime: Regime | null; fear_greed: FearGreed | null;
+  filings: Filing[] | null; earnings: Earning[] | null; predictions: Prediction[] | null;
+  btc_etfs: { symbol: string; quote: Quote | null }[];
+  ages: Record<string, number | null>; states: Record<string, JobState>;
+}
+export interface HealthJob { name: string; label: string; state: JobState; age: number | null; every: number; max_age: number; error: string | null; needs: string | null; ms: number | null; count: number | null }
+export interface ProbeRow { name: string; host: string; phase: string; status: number | null; ok: boolean; ms: number; error?: string }
+export interface Health {
+  now: number; jobs: HealthJob[]; probe: { at?: number; rows?: ProbeRow[] };
+  system: { memory?: { total: number; available: number; swap_total: number; swap_free: number }; process_rss?: number; disk?: { total: number; free: number }; database?: number; load?: number };
+  core: Record<string, JobStatus>;
+}
+
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
@@ -89,5 +130,8 @@ export const api = {
   story: (id: string) => get<Story>(`/api/story/${encodeURIComponent(id)}`),
   live: (name: string) => get<LiveStream>(`/api/live/${encodeURIComponent(name)}`),
   insider: (id: string) => get<InsiderItem>(`/api/insider/${encodeURIComponent(id)}`),
+  intel: () => get<IntelData>("/api/intel"),
+  health: () => get<Health>("/api/health"),
+  rerun: (name: string) => fetch(`/api/intel/refresh/${encodeURIComponent(name)}`, { method: "POST" }),
   news: (symbol: string) => get<Article[]>(`/api/news?symbol=${encodeURIComponent(symbol)}&limit=30`),
 };

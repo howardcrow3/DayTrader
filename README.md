@@ -75,6 +75,31 @@ The server checks each channel's `/live` page for the current video and whether
 the owner allows embedding; if not, the panel shows a link instead. CNN has no
 free embeddable stream, so it isn't listed.
 
+## Market intelligence panels
+
+Six panels sit under the main desk: Market mood (our own fear and greed score from eight
+inputs, and a seven-check regime radar), Rates & stress (Treasury yield curve, stress
+gauges, central bank rates), Events (Polymarket's busiest questions, SEC 8-K filings by
+item, earnings calendar), Commodities & currencies (with a running US debt estimate),
+Crypto (coins, stablecoin pegs, spot Bitcoin funds) and Positioning (CFTC futures
+positioning and the AAII survey).
+
+Each dataset is a job in `dashboard/intel.py` with its own cadence. Jobs run one at a
+time, record when they last worked, and retry failures every 15 minutes. The **Data
+health** button in the header shows every job as fresh, stale, failing or waiting for a
+key, with a "Run now" button, plus the server's memory, swap and disk, and a once-a-day
+check of which data hosts answer from this machine (including hosts planned for later).
+
+Sources, all free: FRED, US Treasury fiscal data, ECB reference rates, CFTC public
+reporting, AAII, CoinGecko, mempool.space, alternative.me, Polymarket, SEC EDGAR
+(`SEC_USER_AGENT`), Finnhub (`FINNHUB_API_KEY`, earnings only) and Tiingo for the funds
+behind gold, silver, copper and the Bitcoin funds (about a dozen extra symbols against
+the monthly Tiingo allowance). Override the lists under `[intel]` in `config.toml`:
+`coins`, `stablecoins`, `central_banks`, `commodities`, `btc_etfs`.
+
+Tests run every job against a stand-in internet (`tests/fakes.py`), so `pytest` needs no
+network.
+
 ## API
 
 | Endpoint | What |
@@ -88,6 +113,9 @@ free embeddable stream, so it isn't listed.
 | `GET /api/macro/{fred_id}` | full history of one indicator |
 | `GET /api/live/{channel}` | current live video for a configured channel |
 | `POST /api/refresh` | run every job once now |
+| `GET /api/intel` | every market-intelligence gauge, with the age and state of each |
+| `GET /api/health` | job freshness, host reachability, server memory, swap and disk |
+| `POST /api/intel/refresh/{job}` | run one gauge job now |
 
 ## Data notes
 

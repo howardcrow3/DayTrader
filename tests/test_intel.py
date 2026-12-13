@@ -277,3 +277,19 @@ def test_intel_and_health_routes(tmp_path):
         assert {j["name"] for j in h["jobs"]} >= {"probe", "curve", "fear_greed", "predictions"}
         assert "disk" in h["system"] and "core" in h
         assert client.post("/api/intel/refresh/nope").status_code == 404
+
+
+def test_store_survives_many_threads_at_once(tmp_path):
+    """Request threads and the refresh loops share one connection; unguarded, this raised sqlite3.InterfaceError."""
+    from concurrent.futures import ThreadPoolExecutor
+    store = Store(tmp_path / "t.db")
+    store.put("k", list(range(2000)))
+
+    def work(n):
+        for i in range(60):
+            store.put(f"w{n}", {"i": i})
+            assert len(store.get("k")) == 2000
+        return store.get(f"w{n}")
+
+    with ThreadPoolExecutor(16) as pool:
+        assert list(pool.map(work, range(16))) == [{"i": 59}] * 16
