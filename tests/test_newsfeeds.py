@@ -145,3 +145,21 @@ def test_sec_feed_sends_the_sec_agent_or_refuses(monkeypatch):
     monkeypatch.delenv("SEC_USER_AGENT")
     with pytest.raises(RuntimeError):
         asyncio.run(go())
+
+
+def test_risk_drops_the_surge_while_new_feeds_settle(tmp_path):
+    from dashboard import risk, signals
+    def n(i, hours_ago):
+        return {"id": str(i), "source": "BBC World", "title": f"Israel talks continue, day {i}", "link": "", "summary": "",
+                "published": NOW - hours_ago * 3600, "topics": [], "tickers": []}
+    news = [n(i, 1 + i * 0.1) for i in range(12)] + [n(100 + i, 30 + 24 * i) for i in range(5)]
+    with_surge = risk.build(news, [], [], NOW)[0]
+    calm = risk.build(news, [], [], NOW, surges=False)[0]
+    assert any("usual" in d for d in with_surge["drivers"]) and not any("usual" in d for d in calm["drivers"])
+    assert calm["score"] <= with_surge["score"]
+    store = Store(tmp_path / "t.db")
+    store.put("news_feeds", {"sig": "x", "at": NOW - 3600, "new_install": False})
+    assert signals.feeds_settling(store, NOW) and not signals.feeds_settling(store, NOW + 4 * 86400)
+    store.put("news_feeds", {"sig": "x", "at": NOW - 3600, "new_install": True})
+    assert not signals.feeds_settling(store, NOW)
+    assert "AZN" in stories.story_tickers(stories.group([_art("CNBC", "AstraZeneca nears $10 billion deal for Rhythm")])[0])

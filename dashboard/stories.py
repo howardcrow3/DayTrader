@@ -42,6 +42,9 @@ COMPANIES = {
     "lilly": "LLY", "novo nordisk": "NVO", "unitedhealth": "UNH", "johnson & johnson": "JNJ", "disney": "DIS",
     "nike": "NKE", "starbucks": "SBUX", "mcdonald's": "MCD", "coca-cola": "KO", "pepsico": "PEP",
     "visa": "V", "mastercard": "MA", "paypal": "PYPL", "coinbase": "COIN", "uber": "UBER", "lululemon": "LULU",
+    "astrazeneca": "AZN", "novartis": "NVS", "sanofi": "SNY", "merck": "MRK", "abbvie": "ABBV", "moderna": "MRNA",
+    "toyota": "TM", "sony": "SONY", "alibaba": "BABA", "asml": "ASML", "shell": "SHEL", "caterpillar": "CAT",
+    "general motors": "GM", "ibm": "IBM", "cisco": "CSCO", "blackrock": "BLK", "american express": "AXP",
     "openai": None, "anthropic": None,
 }
 

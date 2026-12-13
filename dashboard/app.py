@@ -269,7 +269,8 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         if now - heat_cache.get("at", 0) > 300:  # the headlines change slowly; do not rescan them on every poll
             news = store.list_news(limit=5000)
             heat_cache.update(at=now, rows=geo.news_heat(news, now),
-                              risk=risk.build(news, (intel.data("world") or {}).get("events", []), intel.data("predictions") or [], now))
+                              risk=risk.build(news, (intel.data("world") or {}).get("events", []), intel.data("predictions") or [], now,
+                                              surges=not signals.feeds_settling(store, now)))
         return heat_cache
 
     signal_cache: dict = {}

@@ -53,7 +53,8 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" + ("" if n == 1 else "s")
 
 
-def build(news: list[dict], events: list[dict], predictions: list[dict], now: float | None = None, hours: int = 24, top: int = 20) -> list[dict]:
+def build(news: list[dict], events: list[dict], predictions: list[dict], now: float | None = None, hours: int = 24, top: int = 20,
+          surges: bool = True) -> list[dict]:
     now = now or time.time()
     cut = now - hours * 3600
     rows: dict[str, dict] = {}
@@ -77,7 +78,7 @@ def build(news: list[dict], events: list[dict], predictions: list[dict], now: fl
                     r["headlines"].append({"title": title, "link": item.get("link"), "source": item.get("source"), "published": item["published"], "kind": kind})
     for cid, r in rows.items():
         ratio = (heat.get(cid) or {}).get("ratio")
-        if ratio and ratio >= 2 and r["count"] >= 4:
+        if surges and ratio and ratio >= 2 and r["count"] >= 4:   # surges off while new feeds settle in
             r["raw"] *= min(1.5, 1 + (ratio - 2) / 8)     # running well above its usual volume
             r["surge"] = ratio
     for e in events:
