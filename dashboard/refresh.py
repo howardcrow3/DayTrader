@@ -217,11 +217,15 @@ class Refresher:
             self.store.put("stories", cards)
 
             # Trending: Yahoo's list plus how many outlets cover each ticker
-            try:
-                yahoo_list = await trending.fetch_trending(c)
-            except Exception as e:  # noqa: BLE001
-                yahoo_list = []
-                errors["trending"] = str(e)[:200]
+            tcfg = self.cfg.get("trending", {})
+            use_yahoo = os.environ.get("TRENDING_YAHOO", "").lower() in ("1", "true", "yes") or (
+                tcfg.get("yahoo", False) and os.environ.get("TRENDING_YAHOO", "").lower() not in ("0", "false", "no"))
+            yahoo_list = []
+            if use_yahoo:
+                try:
+                    yahoo_list = await trending.fetch_trending(c)
+                except Exception as e:  # noqa: BLE001
+                    errors["trending"] = str(e)[:200]
             mentions: Counter = Counter()
             for sym, flag in self.store.get("insider_flags", {}).items():
                 if flag["score"] >= self.cfg.get("insiders", {}).get("trending_score", 75):
@@ -233,10 +237,9 @@ class Refresher:
                 for t in card["tickers"]:
                     mentions[t] += outlets
             exclude = set(self.cfg["quotes"].get("watchlist", []))
-            tcfg = self.cfg.get("trending", {})
             ranked = trending.rank(yahoo_list, mentions, exclude, tcfg.get("count", 10))
 
-            for t in ranked[: tcfg.get("headlines_for_top", 6)]:
+            for t in ranked[: tcfg.get("headlines_for_top", 6) if use_yahoo else 0]:
                 try:
                     content = await trending.fetch_headlines(c, t["symbol"])
                     items = news.parse_feed(content, TICKER_NEWS, topics)
