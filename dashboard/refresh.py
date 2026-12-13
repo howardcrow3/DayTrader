@@ -5,6 +5,7 @@ import asyncio
 import datetime as dt
 import logging
 import os
+import re
 import time
 from collections import Counter
 from zoneinfo import ZoneInfo
@@ -55,6 +56,7 @@ class Refresher:
 
     def _fail(self, job: str, err: Exception | str):
         msg = err if isinstance(err, str) else f"{type(err).__name__}: {err}"
+        msg = re.sub(r"(?i)(apikey|api_key|token)=[^&\s'\"]+", r"\1=REDACTED", msg)  # errors reach the page and logs
         log.warning("%s failed: %s", job, msg)
         prev = self.status.get(job, {})
         self.status[job] = {**prev, "ok": False, "error": msg[:300], "error_at": time.time()}
