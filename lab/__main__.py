@@ -6,7 +6,8 @@
   fill-delisted    Tiingo (then DoltHub) bars for delisted symbols Alpaca lacks
   check-delisted   show which sources have the probe symbols (SIVB, BBBY, ...)
   test FILE        evaluate one strategy file, record nothing
-  run              test every strategy file not yet in the ledger, record it
+  run              test every strategy file not yet in the ledger, record it (one process each)
+  run-one NAME     test and record one strategy file, if not yet in the ledger
   report           print and store the ledger summary
   nightly          backfill if missing, update, fill-delisted, run, report, breadth
   breadth          market breadth from the stored bars, for the dashboard
@@ -75,7 +76,17 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("test needs a strategy file")
         print(json.dumps(runner.test_file(Path(args.path), store, s), indent=1, default=str))
     elif cmd == "run":
-        for e in runner.run_new(store, s):
+        # One process per strategy: if one is killed for memory, the others still run, and
+        # nothing is recorded for it (it is tried again next time, not counted as a KILL).
+        for path in runner.pending(store):
+            code = subprocess.run([sys.executable, "-m", "lab", "run-one", path.name]).returncode
+            if code:
+                why = "killed, most likely out of memory" if code < 0 or code == 137 else f"exit {code}"
+                logging.getLogger("lab").error("strategy %s not recorded: %s", path.name, why)
+    elif cmd == "run-one":
+        if not args.path:
+            ap.error("run-one needs a strategy file name")
+        for e in runner.run_new(store, s, only=Path(args.path).name):
             print(e["file"], e["verdict"], [f["gate"] for f in e.get("failed", [])])
     elif cmd == "report":
         print(runner.write_summary(store))
