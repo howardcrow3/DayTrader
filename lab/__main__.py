@@ -58,7 +58,8 @@ def main(argv: list[str] | None = None) -> int:
                            tiingo_token=os.environ.get("TIINGO_API_KEY"),
                            tiingo_budget=int(d.get("tiingo_monthly_budget", 200)),
                            tiingo_per_hour=int(d.get("tiingo_per_hour", 20)),
-                           tiingo_per_day=int(d.get("tiingo_per_day", 300)))
+                           tiingo_per_day=int(d.get("tiingo_per_day", 300)),
+                           aliases=dict(d.get("tiingo_aliases", {})))
 
     if cmd == "backfill":
         print("years written:", data.backfill(store, alpaca(), s.history_start))
