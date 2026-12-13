@@ -415,6 +415,10 @@ class Refresher:
                    "embeddable": info.get("embeddable"), "url": page}
             if info.get("embeddable") is False:
                 res["kind"] = "link"  # the channel blocks playback on other sites
+        elif ch.get("video_id"):
+            # Lookup failed (YouTube shows cloud servers a bot check): use the stream ID pinned in config.toml.
+            res = {"name": name, "kind": "youtube", "video_id": ch["video_id"], "live": None, "embeddable": True,
+                   "url": page, "pinned": True}
         elif info.get("channel_id") or ch.get("channel_id"):
             res = {"name": name, "kind": "youtube_channel", "channel_id": info.get("channel_id") or ch["channel_id"], "url": page}
         else:

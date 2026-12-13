@@ -132,7 +132,7 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
             raise HTTPException(404, "unknown series")
         return card
 
-    @app.get("/api/live/{name}")
+    @app.get("/api/live/{name:path}")  # names may contain "/" (CBS News 24/7)
     async def live_stream(name: str):
         try:
             return await refresher.live_stream(name)

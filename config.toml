@@ -108,14 +108,18 @@ headlines_for_top = 6
 # Live video news. `youtube` is a channel handle; the server looks up whatever
 # that channel is streaming live right now. Channels that are not live show a link instead.
 # The first channel, or the one with default = true, plays when the page opens.
+# video_id: the 24/7 stream to play when the live lookup fails (cloud servers get a
+# YouTube bot check). Streams occasionally restart with a new ID; update it then.
 [[live]]
 name = "Bloomberg TV"
 youtube = "@markets"
+video_id = "QB5BNdBFujE"  # fallback when lookup fails; refreshed 2026-12-13
 default = true
 
 [[live]]
 name = "Yahoo Finance"
 youtube = "@YahooFinance"
+video_id = "KQp-e_XQnDE"  # fallback when lookup fails; refreshed 2026-12-13
 
 [[live]]
 name = "CNBC"
@@ -124,38 +128,47 @@ youtube = "@CNBCtelevision"
 [[live]]
 name = "ABC News Live"
 youtube = "@ABCNews"
+video_id = "KQhNZQ_Uag8"  # fallback when lookup fails; refreshed 2026-12-13
 
 [[live]]
 name = "CBS News 24/7"
 youtube = "@CBSNews"
+video_id = "MzCMYABHGss"  # fallback when lookup fails; refreshed 2026-12-13
 
 [[live]]
 name = "NBC News NOW"
 youtube = "@NBCNews"
+video_id = "_JtO0FyJJE8"  # fallback when lookup fails; refreshed 2026-12-13
 
 [[live]]
 name = "LiveNOW from FOX"
 youtube = "@LiveNOWFOX"
+video_id = "gfk805nvRoo"  # fallback when lookup fails; refreshed 2026-12-13
 
 [[live]]
 name = "Sky News"
 youtube = "@SkyNews"
+video_id = "53SxFKpbKDE"  # fallback when lookup fails; refreshed 2026-12-13
 
 [[live]]
 name = "DW News"
 youtube = "@dwnews"
+video_id = "LuKwFajn37U"  # fallback when lookup fails; refreshed 2026-12-13
 
 [[live]]
 name = "Al Jazeera English"
 youtube = "@aljazeeraenglish"
+video_id = "gCNeDWCI0vo"  # fallback when lookup fails; refreshed 2026-12-13
 
 [[live]]
 name = "France 24"
 youtube = "@France24_en"
+video_id = "HvZt-nh9sGg"  # fallback when lookup fails; refreshed 2026-12-13
 
 [[live]]
 name = "Euronews"
 youtube = "@euronews"
+video_id = "pykpO5kQJ98"  # fallback when lookup fails; refreshed 2026-12-13
 
 # Macro panel, from FRED (https://fred.stlouisfed.org/series/<id>).
 # transform: "level" (as published), "yoy" (% change vs 12 observations earlier),
