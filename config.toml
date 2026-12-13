@@ -356,6 +356,7 @@ feed_pages = 5                # 100 filings a page from EDGAR's latest-filings f
 max_filings_per_run = 300
 sec_requests_per_second = 5   # the SEC allows 10
 # Congress: needs FMP_API_KEY in .env.
+congress_min_amount = 50000   # show trades whose reported range is above this
 congress_pages = 1            # 100 rows per chamber per run
 congress_cluster_days = 30
 congress_keep_days = 90

@@ -42,7 +42,7 @@ export function Insiders({ items, status }: { items: InsiderItem[]; status: Reco
           </button>
         ))}
       </div>}>
-      <p className="hint">Insider open-market buys over $250K, congressional stock trades, and Polymarket markets that several top wallets bought together. Scored 0 to 100.</p>
+      <p className="hint">Insider open-market buys over $250K, congressional stock trades over $50K, and Polymarket markets that several top wallets bought together. Scored 0 to 100.</p>
       {setup.map((m) => <p key={m} className="empty warn">{m}</p>)}
       {rows.length === 0 && !setup.length && <p className="empty">Nothing above the score threshold yet.</p>}
       <table className="quotes insiders">
