@@ -60,6 +60,8 @@ def summarize(item: dict, obs: list[tuple[str, float]]) -> dict:
 
 
 async def fetch_series(client: httpx.AsyncClient, series_id: str, start: str) -> list[tuple[str, float]]:
-    resp = await client.get(CSV_URL, params={"id": series_id, "cosd": start})
+    # FRED's CDN stalls browser-like user agents coming from cloud servers; a plain client UA is served.
+    resp = await client.get(CSV_URL, params={"id": series_id, "cosd": start},
+                            headers={"User-Agent": f"python-httpx/{httpx.__version__}"})
     resp.raise_for_status()
     return parse_csv(resp.text)
