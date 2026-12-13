@@ -255,15 +255,20 @@ def supply_signals(shipping: dict | None, energy: dict | None) -> list[dict]:
     return out
 
 
+def feeds_settling(store, now: float) -> bool:
+    """True for a few days after the feed list changes: headline counts are not comparable with the days before."""
+    marker = store.get("news_feeds") or {}
+    changed = None if marker.get("new_install") else marker.get("at")   # a new install has no usual pace to upset
+    return bool(changed and now - changed < FEEDS_SETTLE)
+
+
 # --- everything together ---------------------------------------------------------------------------
 def build(store, intel_data, now: float | None = None, limit: int = 24) -> list[dict]:
     """`intel_data(name)` returns what an intel job stored. Rules that fail are skipped, never fatal."""
     now = now or time.time()
     news = store.list_news(limit=5000)
     world = intel_data("world") or {}
-    marker = store.get("news_feeds") or {}
-    feeds_changed = None if marker.get("new_install") else marker.get("at")   # a new install has no usual pace to upset
-    settling = bool(feeds_changed and now - feeds_changed < FEEDS_SETTLE)        # counts are not comparable yet
+    settling = feeds_settling(store, now)
     rules = [
         lambda: converge(store.get("stories", []), intel_data("filings") or [], store.get("insider_flags", {}),
                          intel_data("earnings") or [], store.get("quotes", {}), now),
