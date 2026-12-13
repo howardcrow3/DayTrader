@@ -238,6 +238,55 @@ export function Rates({ data }: { data?: IntelData }) {
   );
 }
 
+// --- Energy and shipping -----------------------------------------------------------------
+const SHIP_STATE: Record<string, [string, string]> = { disrupted: ["Disrupted", "down"], slow: ["Slow", "warn"], busy: ["Busy", "up"], normal: ["Normal", "muted"] };
+
+export function Supply({ data }: { data?: IntelData }) {
+  const [tab, setTab] = useState<"shipping" | "energy">("shipping");
+  const e = data?.energy, s = data?.shipping;
+  return (
+    <Panel title="Energy & shipping" right={<Tabs tabs={[["shipping", "Chokepoints"], ["energy", "Energy prices"]]} value={tab} onChange={setTab} />}>
+      {tab === "shipping" && s && (
+        <table className="quotes plain">
+          <thead><tr><th>Chokepoint</th><th className="r">Ships a day</th><th className="r">Usual</th><th className="r">Change</th><th className="r">Tankers</th><th /><th className="r">State</th></tr></thead>
+          <tbody>{s.rows.map((r) => {
+            const st = r.state ? SHIP_STATE[r.state] : null;
+            return (
+              <tr key={r.name} className="static" title={`Average over the week to ${fmtDate(r.as_of)}, against the four weeks before. ${r.latest} ships on the latest day.`}>
+                <th scope="row">{r.name}</th>
+                <td className="r num">{r.ships_7d.toFixed(0)}</td>
+                <td className="r num muted">{r.usual == null ? "–" : r.usual.toFixed(0)}</td>
+                <td className={`r num ${cls(r.change_pct)}`}>{pct(r.change_pct, 0)}</td>
+                <td className="r num muted">{r.tankers_7d.toFixed(0)}</td>
+                <td className="spark-cell"><Line values={r.series} tone="series" /></td>
+                <td className={`r small ${st ? st[1] : "muted"}`}>{st ? st[0] : "–"}</td>
+              </tr>);
+          })}</tbody>
+        </table>
+      )}
+      {tab === "energy" && e && (
+        <>
+          <table className="quotes plain">
+            <thead><tr><th>Price</th><th className="r">Latest</th><th className="r">Week</th><th className="r">Month</th><th className="r">Year</th><th /></tr></thead>
+            <tbody>{e.rows.map((r) => (
+              <tr key={r.id} className="static">
+                <th scope="row">{r.label}<div className="why">{r.unit} · {fmtDate(r.date)}</div></th>
+                <td className="r num">{fmtPrice(r.price)}</td>
+                <td className={`r num ${cls(r.chg_1w)}`}>{pct(r.chg_1w, 1)}</td>
+                <td className={`r num ${cls(r.chg_1m)}`}>{pct(r.chg_1m, 1)}</td>
+                <td className={`r num ${cls(r.chg_1y)}`}>{pct(r.chg_1y, 0)}</td>
+                <td className="spark-cell"><Line values={r.series} tone="series" /></td>
+              </tr>))}</tbody>
+          </table>
+          {e.brent_wti && <p className="small muted">Brent is ${Math.abs(e.brent_wti.latest).toFixed(2)} a barrel {e.brent_wti.latest >= 0 ? "above" : "below"} WTI{e.brent_wti.month_ago != null ? `, against $${Math.abs(e.brent_wti.month_ago).toFixed(2)} ${e.brent_wti.month_ago >= 0 ? "above" : "below"} a month ago` : ""}. A wider gap points to trouble moving crude between the US and Europe.</p>}
+        </>
+      )}
+      <Age data={data} job={tab} />
+      {tab === "shipping" && s && <p className="age">Daily ship counts from IMF PortWatch, to {fmtDate(s.as_of)}. The count usually runs several days behind.</p>}
+    </Panel>
+  );
+}
+
 // --- World money: currencies, commodities, debt -----------------------------------------
 function DebtView({ d }: { d: Debt }) {
   const [now, setNow] = useState(Date.now());

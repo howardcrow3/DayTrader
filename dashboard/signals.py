@@ -25,6 +25,7 @@ from .stories import COMPANIES, TICKER_NEWS, entities
 
 log = logging.getLogger("dashboard.signals")
 DAY = 86400
+FEEDS_SETTLE = 3 * DAY     # after the feed list changes, how long before "more headlines than usual" means anything
 JOIN = {1: "{0}", 2: "{0} and {1}", 3: "{0}, {1} and {2}"}
 
 
@@ -110,7 +111,6 @@ def topic_surges(items: list[dict], now: float, hours: int = 6, min_count: int =
     older = [i["published"] for i in items if i["published"] < cut]
     if not older or cut - min(older) < DAY:
         return []                                   # under a day of history: no idea what usual is
-    spans_before = (cut - min(older)) / (hours * 3600)
     recent, before, sample, oldest = Counter(), Counter(), {}, {}
     for i in sorted(items, key=lambda i: -i["published"]):
         if i["published"] > now + 3600:
@@ -126,7 +126,7 @@ def topic_surges(items: list[dict], now: float, hours: int = 6, min_count: int =
     for topic, n in recent.items():
         if cut - oldest[topic] < DAY:
             continue                                # a topic first seen today has no usual pace either
-        usual = before[topic] / spans_before
+        usual = before[topic] / ((cut - oldest[topic]) / (hours * 3600))   # over the time this topic has been seen at all
         if n < min_count or n < min_ratio * max(usual, 0.5):
             continue
         ratio = n / max(usual, 0.5)
@@ -232,9 +232,26 @@ def world_signals(events: list[dict], countries: list[dict], now: float) -> list
             first = c["headlines"][0] if c["headlines"] else {}
             out.append(_sig("world", f"news:{c['id']}", "warn", f"{c['name']} is in {c['count']} headlines today, {c['ratio']:.0f} times its usual",
                             first.get("title", ""), 40 + 5 * min(8, c["ratio"]), url=first.get("link")))
-    severe = sorted((e for e in events if e.get("severity") == 3 and now - e["time"] <= DAY), key=lambda e: -e["time"])
+    severe = sorted((e for e in events if e.get("severity") == 3 and now - e["time"] <= DAY and e.get("layer") != "military"), key=lambda e: -e["time"])
     for e in severe[:3]:
         out.append(_sig("world", e["id"], "down", e["title"], e.get("detail") or e.get("source", ""), 55, url=e.get("url")))
+    return out
+
+
+def supply_signals(shipping: dict | None, energy: dict | None) -> list[dict]:
+    """Fewer ships through a chokepoint than usual, or an energy price that has moved a lot in a week."""
+    out = []
+    for r in (shipping or {}).get("rows", []):
+        c = r.get("change_pct")
+        if c is not None and c <= -25 and (r.get("usual") or 0) >= 10:
+            out.append(_sig("supply", f"ship:{r['name']}", "down", f"{r['name']}: ship traffic is {abs(c):.0f}% below usual",
+                            f"{r['ships_7d']:g} ships a day over the last week against {r['usual']:g} in the four weeks before (IMF PortWatch, to {r['as_of']}).",
+                            52 + min(26, abs(c) / 2)))
+    for r in (energy or {}).get("rows", []):
+        c = r.get("chg_1w")
+        if c is not None and abs(c) >= 8:
+            out.append(_sig("supply", f"energy:{r['id']}", "up" if c > 0 else "down", f"{r['label']} is {c:+.0f}% in a week",
+                            f"Now {r['price']:g} {r['unit'].split(',')[0]} as of {r['date']}.", 50 + min(24, abs(c))))
     return out
 
 
@@ -245,15 +262,17 @@ def build(store, intel_data, now: float | None = None, limit: int = 24) -> list[
     news = store.list_news(limit=5000)
     world = intel_data("world") or {}
     marker = store.get("news_feeds") or {}
-    feeds_changed = None if marker.get("first") else marker.get("at")   # the first run ever is not a change
+    feeds_changed = None if marker.get("new_install") else marker.get("at")   # a new install has no usual pace to upset
+    settling = bool(feeds_changed and now - feeds_changed < FEEDS_SETTLE)        # counts are not comparable yet
     rules = [
         lambda: converge(store.get("stories", []), intel_data("filings") or [], store.get("insider_flags", {}),
                          intel_data("earnings") or [], store.get("quotes", {}), now),
-        lambda: [] if feeds_changed and now - feeds_changed < DAY + 6 * 3600 else topic_surges(news, now),
+        lambda: [] if settling else topic_surges(news, now),
         lambda: price_first(store.get("stories", []), now),
         lambda: gauges({k: intel_data(k) for k in ("fear_greed", "curve", "stress", "cot", "aaii", "breadth")}),
         lambda: odds_moves(intel_data("predictions") or []),
-        lambda: world_signals(world.get("events", []), geo.news_heat(news, now), now),
+        lambda: world_signals(world.get("events", []), [] if settling else geo.news_heat(news, now), now),
+        lambda: supply_signals(intel_data("shipping"), intel_data("energy")),
     ]
     out: list[dict] = []
     for rule in rules:

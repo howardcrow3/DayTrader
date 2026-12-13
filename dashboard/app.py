@@ -231,7 +231,7 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         """Every market-intelligence gauge in one call, each with the age of its data."""
         quotes = store.get("quotes", {})
         names = ["curve", "stress", "debt", "fx", "rates", "commodities", "crypto", "crypto_fng", "cot", "aaii",
-                 "regime", "fear_greed", "filings", "earnings", "predictions", "breadth"]
+                 "regime", "fear_greed", "filings", "earnings", "predictions", "breadth", "energy", "shipping"]
         out = {n: intel.data(n) for n in names}
         if out["commodities"]:
             for row in out["commodities"]["rows"]:

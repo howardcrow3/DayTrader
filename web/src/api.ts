@@ -110,14 +110,19 @@ export interface Breadth {
   market: { as_of: string; universe: number; min_price: number | null; latest: BreadthDay; history: BreadthDay[] } | null;
   market_missing: string | null;
 }
-export interface Signal { id: string; kind: "converge" | "topic" | "gauge" | "odds" | "world" | "lead"; tone: "up" | "down" | "warn" | "flat"; title: string; detail: string; score: number; symbol?: string; story_id?: string; url?: string; streams?: string[] }
+export interface Signal { id: string; kind: "converge" | "topic" | "gauge" | "odds" | "world" | "lead" | "supply"; tone: "up" | "down" | "warn" | "flat"; title: string; detail: string; score: number; symbol?: string; story_id?: string; url?: string; streams?: string[] }
 export interface BriefData { date: string; weekday: string; headline: string | null; headline_kind: string | null; lines: { label: string; text: string }[]; stories: { id: string; title: string; outlets: number }[]; signals: number; at: number; written?: { take: string; watch: string[]; at: number; model?: string } | null }
+export interface EnergyRow { id: string; label: string; unit: string; price: number; date: string; chg_1w: number | null; chg_1m: number | null; chg_1y: number | null; series: number[] }
+export interface Energy { rows: EnergyRow[]; brent_wti: { latest: number; date: string; month_ago: number | null; series: number[] } | null; as_of: string }
+export interface Chokepoint { name: string; as_of: string; ships_7d: number; usual: number | null; change_pct: number | null; state: "disrupted" | "slow" | "busy" | "normal" | null; tankers_7d: number; containers_7d: number; latest: number; series: number[] }
+export interface Shipping { as_of: string; rows: Chokepoint[] }
 export interface IntelData {
   curve: Curve | null; stress: Stress | null; debt: Debt | null; fx: Fx | null; rates: { rows: BankRate[] } | null;
   commodities: { rows: Commodity[] } | null; crypto: Crypto | null; crypto_fng: { value: number; label: string; series: number[] } | null;
   cot: { as_of: string; rows: CotRow[] } | null; aaii: Aaii | null; regime: Regime | null; fear_greed: FearGreed | null;
   filings: Filing[] | null; earnings: Earning[] | null; predictions: Prediction[] | null; breadth: Breadth | null;
   btc_etfs: { symbol: string; quote: Quote | null }[];
+  energy: Energy | null; shipping: Shipping | null;
   ages: Record<string, number | null>; states: Record<string, JobState>;
 }
 export interface HealthJob { name: string; label: string; state: JobState; age: number | null; every: number; max_age: number; error: string | null; needs: string | null; ms: number | null; count: number | null }

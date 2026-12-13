@@ -208,9 +208,12 @@ class Refresher:
         topics = ncfg.get("topics", {})
         added, errors = 0, {}
         sig = newsintel.feeds_signature(self.cfg)
-        if (self.store.get("news_feeds") or {}).get("sig") != sig:
+        marker = self.store.get("news_feeds") or {}
+        if marker.get("sig") != sig or "new_install" not in marker:
             # A longer feed list means more headlines an hour; remember when, so that is not read as a surge.
-            self.store.put("news_feeds", {"sig": sig, "at": time.time(), "first": self.store.get("news_feeds") is None})
+            # Seen live: the first version took "no marker yet" to mean a new install, so the day eight feeds
+            # were added "World: 25 headlines, 10 times usual" topped the signals. A new install is one with no news.
+            self.store.put("news_feeds", {"sig": sig, "at": time.time(), "new_install": not self.store.list_news(limit=1)})
         async with net.client() as c:
             results = await asyncio.gather(
                 *(news.fetch_feed(c, f, topics) for f in ncfg.get("feeds", [])), return_exceptions=True

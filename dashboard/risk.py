@@ -17,6 +17,7 @@ import math
 import time
 
 from . import geo, newsintel
+from .sources.world import ROUTINE
 
 KIND_WEIGHT = {"Conflict": 3.0, "Disaster": 2.0, "Policy": 1.5, "Legal": 1.0, "Energy": 1.0}
 DEFAULT_WEIGHT = 0.5
@@ -80,7 +81,7 @@ def build(news: list[dict], events: list[dict], predictions: list[dict], now: fl
             r["raw"] *= min(1.5, 1 + (ratio - 2) / 8)     # running well above its usual volume
             r["surge"] = ratio
     for e in events:
-        if (e.get("expires") or now + 1) <= now or now - e.get("time", now) > 7 * 86400:
+        if e.get("layer") in ROUTINE or (e.get("expires") or now + 1) <= now or now - e.get("time", now) > 7 * 86400:
             continue
         for cid in _where(e):
             r = row(cid)

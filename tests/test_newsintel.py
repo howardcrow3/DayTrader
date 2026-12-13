@@ -45,6 +45,9 @@ def test_kinds_come_from_the_words_and_the_first_headline_wins():
              "Typhoon closes factories in Taiwan": "Disaster",
              "OPEC holds output steady": "Energy",
              "Stocks close at a record high": "Markets",
+             "Aid arrives after factory blasts in Serbia": "Conflict",
+             "Thousands protest as new government is sworn in": "Politics",
+             "Trump urges Zelenskyy to accept terms before G20": "Politics",
              "A quiet profile of a chief executive": None}
     for title, kind in cases.items():
         assert newsintel.classify(title) == kind, title
@@ -130,12 +133,12 @@ def test_a_topic_first_seen_today_and_a_changed_feed_list_are_not_surges(tmp_pat
     store.add_news(old + news("Jobs", 1, 8))
     ids = lambda: {s["id"] for s in signals.build(store, lambda name: None, NOW)}  # noqa: E731
     assert "topic:Jobs" in ids()
-    store.put("news_feeds", {"sig": "abc", "at": NOW - 3600, "first": False})
+    store.put("news_feeds", {"sig": "abc", "at": NOW - 3600, "new_install": False})
     assert "topic:Jobs" not in ids()                                    # the feed list changed an hour ago
-    store.put("news_feeds", {"sig": "abc", "at": NOW - 3 * 86400, "first": False})
+    store.put("news_feeds", {"sig": "abc", "at": NOW - 4 * 86400, "new_install": False})
     assert "topic:Jobs" in ids()
-    store.put("news_feeds", {"sig": "abc", "at": NOW - 3600, "first": True})
-    assert "topic:Jobs" in ids()                                        # the very first run is not a change
+    store.put("news_feeds", {"sig": "abc", "at": NOW - 3600, "new_install": True})
+    assert "topic:Jobs" in ids()                                        # a new install is not a change
 
 
 def test_a_feed_can_tag_everything_it_carries():
@@ -166,3 +169,57 @@ def test_tiles_without_their_own_points_borrow_the_price_samples(tmp_path):
     assert len(watch["MU"]["points"]) == 6 and watch["AMD"]["points"] == [[1, 2.0]] and watch["OLD"]["points"] == []
     futures = next(m for m in o["markets"] if m["symbol"] == "ES=F")["quote"]
     assert futures["proxy"] == "SPY" and len(futures["points"]) == 6      # the fund's samples draw the fund-backed tile
+
+
+def test_the_feed_marker_knows_an_upgrade_from_a_new_install(tmp_path, monkeypatch):
+    from dashboard import refresh
+
+    async def no_feed(client, f, topics):
+        return []
+    monkeypatch.setattr(refresh.news, "fetch_feed", no_feed)
+    cfg = load_config()
+    cfg["stories"]["summaries"] = False
+
+    fresh = Store(tmp_path / "new.db")
+    asyncio.run(refresh.Refresher(cfg, fresh).refresh_news())
+    assert fresh.get("news_feeds")["new_install"] is True
+
+    old = Store(tmp_path / "old.db")                                    # a site that already has news and no marker: an upgrade
+    old.add_news([{"id": "a", "source": "X", "title": "t", "link": None, "summary": "", "published": NOW, "topics": [], "tickers": []}])
+    asyncio.run(refresh.Refresher(cfg, old).refresh_news())
+    first = old.get("news_feeds")
+    assert first["new_install"] is False and first["sig"] == newsintel.feeds_signature(cfg)
+    old.put("news_feeds", {"sig": first["sig"], "at": 5.0, "first": True})   # the marker the first version wrote
+    asyncio.run(refresh.Refresher(cfg, old).refresh_news())
+    assert old.get("news_feeds")["new_install"] is False and old.get("news_feeds")["at"] > 5.0
+    at = old.get("news_feeds")["at"]
+    asyncio.run(refresh.Refresher(cfg, old).refresh_news())
+    assert old.get("news_feeds")["at"] == at                             # unchanged list: the clock is not restarted
+
+
+def test_a_topic_is_measured_against_the_time_it_has_existed():
+    def news(topic, hours_ago, n):
+        return [{"id": f"{topic}{hours_ago}{i}", "source": "X", "title": f"{topic} {i}", "link": None, "summary": "",
+                 "published": NOW - hours_ago * 3600 - i, "topics": [topic], "tickers": []} for i in range(n)]
+    week = [x for d in range(1, 7) for x in news("Jobs", 24 * d, 1)]
+    # World has existed for a day and a half at 20 headlines every 6 hours: 22 more is its normal pace, not a surge.
+    world = [x for h in (8, 14, 20, 26, 32) for x in news("World", h, 20)]
+    assert signals.topic_surges(week + world + news("World", 1, 22), NOW) == []
+    assert [s["id"] for s in signals.topic_surges(week + world + news("World", 1, 60), NOW)] == ["topic:World"]
+
+
+def test_a_feed_can_ask_for_a_plain_client_name():
+    import httpx
+    from dashboard.sources import news
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers["user-agent"])
+        return httpx.Response(200, text="<rss version='2.0'><channel></channel></rss>")
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), headers={"User-Agent": "Mozilla/5.0 browser"}) as c:
+            await news.fetch_feed(c, {"name": "BLS releases", "url": "https://example.com/a", "plain": True}, {})
+            await news.fetch_feed(c, {"name": "CNBC", "url": "https://example.com/b"}, {})
+    asyncio.run(go())
+    assert seen == [news.PLAIN_AGENT, "Mozilla/5.0 browser"]

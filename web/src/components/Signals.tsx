@@ -5,7 +5,7 @@ import { useOpenDetail } from "../detail";
 import { ago } from "../format";
 import { Panel } from "./Panel";
 
-const KIND: Record<Signal["kind"], string> = { converge: "Several sources", topic: "News surge", gauge: "Gauge", odds: "Odds", world: "World", lead: "Price first" };
+const KIND: Record<Signal["kind"], string> = { converge: "Several sources", topic: "News surge", gauge: "Gauge", odds: "Odds", world: "World", lead: "Price first", supply: "Energy and shipping" };
 
 /** The few things across every panel that are out of the ordinary right now, strongest first. */
 export function Signals() {

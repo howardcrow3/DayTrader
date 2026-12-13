@@ -351,7 +351,39 @@ def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=earnings_json())
     if host == "api.tiingo.com" and "/tiingo/daily/" in path:
         return httpx.Response(200, json=tiingo_daily(path.split("/")[-2]))
+    if host == "services9.arcgis.com" and "Daily_Chokepoints_Data" in path:
+        return httpx.Response(200, json=chokepoints_json())
+    if host == "api.adsb.lol":
+        return httpx.Response(200, json=military_json())
     return httpx.Response(200, json={"ok": True})  # every other host the reachability check visits
+
+
+def chokepoints_json() -> dict:
+    """IMF PortWatch, newest first as asked for: 40 days for three places. Suez drops by half in the last week,
+    Panama is steady, and one place has too few days to judge."""
+    import datetime as dt
+    today = dt.datetime(2026, 12, 10, tzinfo=dt.timezone.utc)
+    feats = []
+    for back in range(40):
+        ms = int((today - dt.timedelta(days=back)).timestamp() * 1000)
+        suez = 30 if back < 7 else 60
+        feats.append({"attributes": {"portid": "chokepoint1", "portname": "Suez Canal", "date": ms, "n_total": suez, "n_tanker": suez // 3, "n_container": suez // 3, "n_dry_bulk": 5}})
+        feats.append({"attributes": {"portid": "chokepoint2", "portname": "Panama Canal", "date": ms, "n_total": 35 + back % 2, "n_tanker": 9, "n_container": 12, "n_dry_bulk": 6}})
+        if back < 5:
+            feats.append({"attributes": {"portid": "chokepoint9", "portname": "New Strait", "date": ms, "n_total": 4, "n_tanker": 1, "n_container": 1, "n_dry_bulk": 1}})
+    feats.append({"attributes": {"portid": "x", "portname": "", "date": None, "n_total": None}})
+    return {"features": feats}
+
+
+def military_json() -> dict:
+    """adsb.lol: two aircraft in the air, one parked, one without a position, one with a stale position."""
+    return {"ac": [
+        {"hex": "ae1234", "flight": "RCH421  ", "t": "C17", "lat": 49.4, "lon": 7.6, "alt_baro": 31000, "gs": 452.3, "seen_pos": 2},
+        {"hex": "43c001", "r": "ZZ330", "t": "A332", "lat": 51.7, "lon": -1.6, "alt_baro": 18000, "seen_pos": 10},
+        {"hex": "ae0001", "flight": "PARKED", "t": "C130", "lat": 38.8, "lon": -76.9, "alt_baro": "ground"},
+        {"hex": "ae0002", "flight": "NOPOS", "t": "F16", "alt_baro": 20000},
+        {"hex": "ae0003", "flight": "STALE", "t": "KC135", "lat": 30.0, "lon": 30.0, "alt_baro": 25000, "seen_pos": 900},
+    ], "total": 5}
 
 
 def client(timeout: float = 20.0) -> httpx.AsyncClient:

@@ -12,7 +12,8 @@ import { Panel } from "./Panel";
 
 // One colour per layer, chosen to stay apart on a dark map and for colour-blind readers.
 // Redacted palette: ember for quakes, the system red for fire, soft steps of blue, clay, cyan and green for the rest.
-const COLORS: Record<string, string> = { quake: "#f5b041", fire: "#ff6b6b", storm: "#8fb8ff", volcano: "#d9937f", flood: "#7fd1dc", alert: "#e6e9ef", weather: "#8fd8a8" };
+const COLORS: Record<string, string> = { quake: "#f5b041", fire: "#ff6b6b", storm: "#8fb8ff", volcano: "#d9937f", flood: "#7fd1dc", alert: "#e6e9ef", weather: "#8fd8a8", military: "#b79cff" };
+const ROUTINE = new Set(["military"]);   // always present: drawn when switched on, never listed as an event
 const WINDOWS: [number, string][] = [[24, "24 hours"], [72, "3 days"], [168, "7 days"]];
 const SEVERITY = ["", "Minor", "Serious", "Severe"];
 
@@ -55,7 +56,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 export default function WorldMap() {
   const [hours, setHours] = useState(72);
-  const [off, setOff] = useState<Set<string>>(new Set());
+  const [off, setOff] = useState<Set<string>>(new Set(ROUTINE));   // aircraft start switched off
   const [picked, setPicked] = useState<string | null>(null);
   const [news, setNews] = useState(true), [tab, setTab] = useState<"events" | "news" | "risk">("events");
   const { data } = useQuery({ queryKey: ["world", hours], queryFn: () => api.world(hours), refetchInterval: 120_000 });
@@ -68,7 +69,7 @@ export default function WorldMap() {
     for (const e of data?.events ?? []) c[e.layer] = (c[e.layer] ?? 0) + 1;
     return c;
   }, [data]);
-  const top = useMemo(() => [...shown].sort((a, b) => b.severity - a.severity || b.time - a.time).slice(0, 40), [shown]);
+  const top = useMemo(() => shown.filter((e) => !ROUTINE.has(e.layer)).sort((a, b) => b.severity - a.severity || b.time - a.time).slice(0, 40), [shown]);
 
   useEffect(() => {
     if (!box.current) return;

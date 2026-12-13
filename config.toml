@@ -290,6 +290,7 @@ tier = 1
 name = "BLS releases"
 url = "https://www.bls.gov/feed/bls_latest.rss"
 tier = 1
+plain = true      # answered 403 to the browser-like client name on the server
 
 [[news.feeds]]
 name = "BEA releases"
