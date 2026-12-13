@@ -173,8 +173,8 @@ def story_tickers(story: dict, limit: int = 6) -> list[str]:
 
     A headline from a stock's own feed carries that stock's ticker whether or not it is about the stock
     (the feed mixes in general news). Seen live: one such headline pinned AVGO on a story about a 401(k)
-    provider. So a ticker that only the per-stock feed vouches for counts only when at least half the
-    story's articles carry it.
+    provider, and still did when two of the story's four articles came from that feed. So a ticker that
+    only the per-stock feed vouches for counts only when the whole story comes from that feed.
     """
     counts, weak = Counter(), Counter()
     for a in story["articles"]:
@@ -183,9 +183,9 @@ def story_tickers(story: dict, limit: int = 6) -> list[str]:
         # every article's tickers are also entities, so only what is left after the feed's own stamps counts here
         if e.startswith("$") and n > weak[e[1:]]:
             counts[e[1:]] += n - weak[e[1:]]
-    need = len(story["articles"]) / 2
+    only_feed = all(a.get("source") == TICKER_NEWS for a in story["articles"])
     for t, n in weak.items():
-        if t in counts or n >= need:
+        if t in counts or only_feed:
             counts[t] += n
     return [t for t, _ in counts.most_common(limit)]
 
