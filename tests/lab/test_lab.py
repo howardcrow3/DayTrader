@@ -229,7 +229,7 @@ def test_coverage_reports_sources(tmp_path):
          "volume": [1.0]}))
     cov = data.coverage(store, ["S00", "SIVB"])
     got = {(r.symbol, r.source): r.rows for r in cov.itertuples()}
-    assert got[("S00", "alpaca")] == 30 and got[("SIVB", "dolthub")] == 1 and got[("SIVB", "alpaca")] == 0
+    assert got[("S00", "alpaca")] == 30 and got[("SIVB", "fill")] == 1 and got[("SIVB", "alpaca")] == 0
     panel = data.load_panel(store, ["S00", "SIVB"], "2016-01-01")
     assert set(panel["close"].columns) == {"S00", "SIVB"}
 
@@ -323,3 +323,68 @@ def test_dolthub_timeouts_skip_the_symbol_without_failing(tmp_path):
     assert dolthub.bars("BBBY", http=http, today=dt.date(2016, 5, 1), wait=0) is None
     got = dolthub.bars("SIVB", http=http, today=dt.date(2016, 5, 1), wait=0)
     assert list(got["date"]) == ["2016-01-01", "2016-04-01"]
+
+
+# --- delisted fill: Tiingo first, DoltHub fallback -------------------------
+
+def test_tiingo_parse_uses_adjusted_prices():
+    from lab.sources import tiingo_daily
+    df = tiingo_daily.parse("SIVB", [{"date": "2023-03-09T00:00:00.000Z", "open": 300, "close": 106,
+                                      "adjOpen": 290.0, "adjHigh": 291.0, "adjLow": 100.0,
+                                      "adjClose": 105.0, "adjVolume": 1000}])
+    assert list(df.columns) == tiingo_daily.COLUMNS
+    assert df.iloc[0]["date"] == "2023-03-09" and df.iloc[0]["close"] == 105.0
+
+
+def _fill_store(tmp_path):
+    from lab.store import Store
+    return Store(tmp_path, bucket=None, prefix="lab")
+
+
+def test_fill_prefers_tiingo_and_respects_budget(tmp_path, monkeypatch):
+    import datetime as dt
+    import pandas as pd
+    from lab import data
+    from lab.sources import dolthub, tiingo_daily
+    store = _fill_store(tmp_path)
+    calls = {"tiingo": [], "dolthub": []}
+
+    def fake_tiingo(sym, token, start):
+        calls["tiingo"].append(sym)
+        return pd.DataFrame([("2023-01-03", sym, 1.0, 1.0, 1.0, 1.0, 10.0)], columns=tiingo_daily.COLUMNS)
+
+    def fake_dolt(sym, db, start):
+        calls["dolthub"].append(sym)
+        return pd.DataFrame(columns=dolthub.COLUMNS)
+
+    monkeypatch.setattr(tiingo_daily, "bars", fake_tiingo)
+    monkeypatch.setattr(dolthub, "bars", fake_dolt)
+    fill = data.fill_delisted(store, ["AAA", "BBB", "CCC"], "db", tiingo_token="t", tiingo_budget=2,
+                              today=dt.date(2026, 12, 1))
+    assert calls["tiingo"] == ["AAA", "BBB"]          # budget of 2 distinct tickers
+    assert calls["dolthub"] == ["CCC"]                # the rest falls back
+    assert set(fill["symbol"]) == {"AAA", "BBB"}
+    assert store.get_json("bars/dolthub/empty.json") == ["CCC"]
+    assert store.get_json("bars/tiingo/usage.json") == {"2026-12": ["AAA", "BBB"]}
+
+
+def test_fill_does_not_mark_empty_when_dolthub_fails(tmp_path, monkeypatch):
+    import pandas as pd
+    from lab import data
+    from lab.sources import dolthub, tiingo_daily
+    store = _fill_store(tmp_path)
+    monkeypatch.setattr(tiingo_daily, "bars", lambda *a, **k: pd.DataFrame(columns=tiingo_daily.COLUMNS))
+    monkeypatch.setattr(dolthub, "bars", lambda *a, **k: None)
+    data.fill_delisted(store, ["AAA"], "db", tiingo_token="t")
+    assert not store.get_json("bars/dolthub/empty.json")   # retried next run
+
+
+def test_empty_events_are_data_missing_not_a_kill(tmp_path, monkeypatch):
+    import types
+    import pandas as pd
+    import pytest
+    from lab import runner
+    monkeypatch.setitem(runner.EVENT_LOADERS, "insider_buys", lambda store: pd.DataFrame(columns=["symbol"]))
+    mod = types.SimpleNamespace(EVENTS=["insider_buys"], universe=lambda ev: [])
+    with pytest.raises(runner.DataMissing, match="insider"):
+        runner.build_context(mod, None, "2016-01-01")

@@ -3,7 +3,7 @@
   backfill         download daily bars since history_start (resumes)
   update           last 10 days of bars + new SEC insider quarters
   insiders         SEC Form 4 purchase history since history_start
-  fill-delisted    DoltHub bars for delisted symbols Alpaca lacks
+  fill-delisted    Tiingo (then DoltHub) bars for delisted symbols Alpaca lacks
   check-delisted   show which sources have the probe symbols (SIVB, BBBY, ...)
   test FILE        evaluate one strategy file, record nothing
   run              test every strategy file not yet in the ledger, record it
@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -44,7 +45,9 @@ def main(argv: list[str] | None = None) -> int:
         assets = store.get_frame("universe/assets.parquet")
         inactive = set(assets.loc[assets["status"] == "inactive", "symbol"]) if assets is not None else set()
         wanted = set(s.raw["data"]["delisted_probe"]) | (set(ev["symbol"]) & inactive)
-        data.fill_from_dolthub(store, sorted(wanted), s.raw["data"]["dolthub_db"], s.history_start)
+        data.fill_delisted(store, sorted(wanted), s.raw["data"]["dolthub_db"], s.history_start,
+                           tiingo_token=os.environ.get("TIINGO_API_KEY"),
+                           tiingo_budget=int(s.raw["data"].get("tiingo_monthly_budget", 200)))
 
     if cmd == "backfill":
         print("years written:", data.backfill(store, alpaca(), s.history_start))

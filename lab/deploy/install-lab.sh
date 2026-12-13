@@ -35,8 +35,8 @@ python3 -m venv /opt/lab/.venv
 # re-running this after push-secrets.sh picks up new keys.
 touch /opt/lab/.env
 if [ -f /opt/daytrader/.env ]; then
-  sed -i -E '/^(ALPACA_KEY_ID|ALPACA_SECRET_KEY|SEC_USER_AGENT)=/d' /opt/lab/.env
-  grep -E '^(ALPACA_KEY_ID|ALPACA_SECRET_KEY|SEC_USER_AGENT)=' /opt/daytrader/.env >> /opt/lab/.env || true
+  sed -i -E '/^(ALPACA_KEY_ID|ALPACA_SECRET_KEY|SEC_USER_AGENT|TIINGO_API_KEY)=/d' /opt/lab/.env
+  grep -E '^(ALPACA_KEY_ID|ALPACA_SECRET_KEY|SEC_USER_AGENT|TIINGO_API_KEY)=' /opt/daytrader/.env >> /opt/lab/.env || true
 fi
 if [ -n "$BUCKET" ]; then
   sed -i -E '/^(LAB_S3_BUCKET|LAB_KEEP_LOCAL)=/d' /opt/lab/.env
@@ -47,7 +47,7 @@ echo "LAB_BRANCH=$BRANCH" > /opt/lab/branch.env
 chown -R daytrader:daytrader /opt/lab
 chmod 600 /opt/lab/.env
 
-for v in ALPACA_KEY_ID ALPACA_SECRET_KEY SEC_USER_AGENT LAB_S3_BUCKET; do
+for v in ALPACA_KEY_ID ALPACA_SECRET_KEY SEC_USER_AGENT TIINGO_API_KEY LAB_S3_BUCKET; do
   grep -q "^$v=." /opt/lab/.env || echo "WARNING: $v is not set in /opt/lab/.env"
 done
 

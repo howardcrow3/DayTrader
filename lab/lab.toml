@@ -15,6 +15,8 @@ history_start = "2016-01-01"
 # Symbols checked by `python -m lab check-delisted`.
 delisted_probe = ["SIVB", "BBBY", "FRC", "SBNY", "TWTR"]
 # DoltHub database used to fill symbols Alpaca has no bars for.
+# Tiingo free plan: 500 distinct tickers a month, shared with the dashboard
+tiingo_monthly_budget = 200
 dolthub_db = "post-no-preference/stocks"
 
 [backtest]

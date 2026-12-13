@@ -22,7 +22,12 @@ def strategy_files(folder: Path = STRATEGY_DIR) -> list[Path]:
 
 def build_context(mod, store: Store, start: str) -> engine.Context:
     events = {name: EVENT_LOADERS[name](store) for name in getattr(mod, "EVENTS", [])}
+    for name, ev in events.items():
+        if ev is None or ev.empty:
+            raise DataMissing(f"no {name} events stored yet; run `python -m lab insiders` and check its log")
     symbols = mod.universe(events) if hasattr(mod, "universe") else None
+    if symbols is not None and len(symbols) == 0:
+        raise DataMissing(f"the strategy's universe is empty ({', '.join(events) or 'no events'} gave no symbols)")
     panel = data.load_panel(store, symbols, start)
     if panel["close"].empty:
         raise DataMissing(f"no price data loaded for {len(symbols) if symbols is not None else 'all'} symbols "

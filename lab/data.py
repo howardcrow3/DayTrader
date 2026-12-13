@@ -18,7 +18,7 @@ import logging
 
 import pandas as pd
 
-from .sources import alpaca_bars, dolthub, sec_form345
+from .sources import alpaca_bars, dolthub, sec_form345, tiingo_daily
 from .store import Store
 
 log = logging.getLogger("lab.data")
@@ -133,30 +133,47 @@ def alpaca_symbols(store: Store) -> set[str]:
     return set(read_bars(store, stored_years(store), None, ["symbol"])["symbol"].unique())
 
 
-def fill_from_dolthub(store: Store, symbols: list[str], db: str, start: str = "2016-01-01",
-                      max_symbols: int = 25) -> pd.DataFrame:
-    """Adds DoltHub bars for symbols Alpaca has none for.
+def fill_delisted(store: Store, symbols: list[str], db: str, start: str = "2016-01-01",
+                  max_symbols: int = 25, tiingo_token: str | None = None, tiingo_budget: int = 200,
+                  today: dt.date | None = None) -> pd.DataFrame:
+    """Adds bars for symbols Alpaca has none for (mostly delisted names).
 
-    At most max_symbols a night (each takes ~40 small queries); the rest wait for
-    the next run. Progress is saved after every symbol, and a symbol DoltHub
-    keeps failing on is skipped this run and tried again the next.
+    Tiingo first (adjusted prices, keeps delisted tickers) while this month's
+    budget of distinct tickers lasts, DoltHub after that. At most max_symbols
+    a night. Progress is saved after every symbol; a symbol both sources fail
+    on is skipped this run and tried again the next. All fills share
+    bars/dolthub/fill.parquet (the key predates Tiingo), which load_panel reads.
     """
     have = alpaca_symbols(store)
     fill = store.get_frame("bars/dolthub/fill.parquet")
     if fill is None:
         fill = pd.DataFrame(columns=alpaca_bars.COLUMNS)
-    tried = store.get_json("bars/dolthub/empty.json") or []  # DoltHub has no rows for these
+    tried = store.get_json("bars/dolthub/empty.json") or []  # no source has rows for these
+    month = (today or dt.date.today()).strftime("%Y-%m")
+    usage = store.get_json("bars/tiingo/usage.json") or {}
+    used = usage.get(month, [])
     todo = [s for s in symbols if s not in have and s not in set(fill["symbol"]) and s not in tried]
-    failures = 0
+    dolt_failures = 0
     for sym in todo[:max_symbols]:
-        df = dolthub.bars(sym, db, start)
-        if df is None:
-            failures += 1
-            if failures >= 2 and fill.empty:  # DoltHub is not answering at all: don't spend the night on it
-                log.warning("dolthub: giving up for this run after %d failed symbols", failures)
-                break
-            continue
-        log.info("dolthub %s: %d rows", sym, len(df))
+        df = None
+        if tiingo_token and (sym in used or len(used) < tiingo_budget):
+            df = tiingo_daily.bars(sym, tiingo_token, start)
+            if sym not in used:
+                used.append(sym)
+                usage[month] = used
+                store.put_json("bars/tiingo/usage.json", usage)
+            if df is not None and len(df):
+                log.info("tiingo %s: %d rows", sym, len(df))
+        if df is None or not len(df):
+            dolt = dolthub.bars(sym, db, start) if dolt_failures < 2 else None
+            if dolt is None:
+                if dolt_failures < 2:
+                    dolt_failures += 1
+                    if dolt_failures == 2:
+                        log.warning("dolthub: not asking again this run after 2 failed symbols")
+                continue  # only mark a symbol empty once both sources have answered
+            log.info("dolthub %s: %d rows", sym, len(dolt))
+            df = dolt
         if len(df):
             fill = pd.concat([fill, df], ignore_index=True)
             store.put_frame("bars/dolthub/fill.parquet", fill)
@@ -164,8 +181,11 @@ def fill_from_dolthub(store: Store, symbols: list[str], db: str, start: str = "2
             tried.append(sym)
             store.put_json("bars/dolthub/empty.json", tried)
     if len(todo) > max_symbols:
-        log.info("dolthub: %d symbols left for later runs", len(todo) - max_symbols)
+        log.info("fill: %d symbols left for later runs", len(todo) - max_symbols)
     return fill
+
+
+fill_from_dolthub = fill_delisted  # old name
 
 
 def coverage(store: Store, symbols: list[str]) -> pd.DataFrame:
@@ -173,7 +193,7 @@ def coverage(store: Store, symbols: list[str]) -> pd.DataFrame:
     rows = []
     fill = store.get_frame("bars/dolthub/fill.parquet")
     frames = {"alpaca": read_bars(store, stored_years(store), symbols, ["date", "symbol"]),
-              "dolthub": fill[fill["symbol"].isin(symbols)] if fill is not None
+              "fill": fill[fill["symbol"].isin(symbols)] if fill is not None
               else pd.DataFrame(columns=["symbol", "date"])}
     for source, df in frames.items():
         for sym in symbols:
