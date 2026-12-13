@@ -12,7 +12,7 @@ from fastapi import Request, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import brief, geo, net, signals
+from . import brief, geo, monitors, net, public_api, signals
 from .config import database_path, load_config, load_env
 from .db import Store
 from .intel import Intel, extra_symbols
@@ -39,7 +39,8 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        tasks = [asyncio.create_task(refresher.run_forever()), asyncio.create_task(intel.run_forever())] if background else []
+        tasks = [asyncio.create_task(refresher.run_forever()), asyncio.create_task(intel.run_forever()),
+                 asyncio.create_task(watch_monitors())] if background else []
         yield
         for task in tasks:
             task.cancel()
@@ -74,11 +75,21 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
     def overview():
         """Everything the main page needs in one call."""
         quotes = store.get("quotes", {})
-        markets = [{**m, "quote": with_fallback(quotes, m["symbol"])} for m in cfg["markets"]]
+        trail = store.get("trail", {})
+
+        def drawn(q: dict | None) -> dict | None:
+            """A quote with no intraday points of its own borrows the price samples the server has been keeping,
+            so its tile still gets a small chart."""
+            if not q or q.get("points") or q.get("stale"):
+                return q
+            day = [p for p in trail.get(q.get("proxy") or q.get("symbol"), []) if time.time() - p[0] <= 86400][-120:]
+            return {**q, "points": day} if len(day) >= 4 else q
+
+        markets = [{**m, "quote": drawn(with_fallback(quotes, m["symbol"]))} for m in cfg["markets"]]
         sectors = [{**s, "quote": quotes.get(s["symbol"])} for s in cfg.get("sectors", {}).get("items", [])]
         flags = store.get("insider_flags", {})
-        watch = [{"symbol": s, "quote": quotes.get(s), "insider": flags.get(s)} for s in cfg["quotes"].get("watchlist", [])]
-        trend = [{**t, "quote": quotes.get(t["symbol"]), "insider": flags.get(t["symbol"])} for t in store.get("trending", [])]
+        watch = [{"symbol": s, "quote": drawn(quotes.get(s)), "insider": flags.get(s)} for s in cfg["quotes"].get("watchlist", [])]
+        trend = [{**t, "quote": drawn(quotes.get(t["symbol"])), "insider": flags.get(t["symbol"])} for t in store.get("trending", [])]
         macro = [{**m, "series": m["series"][-60:] if m.get("series") else []} for m in store.get("macro", [])]
         # Daily series would show only ~2 months in 60 points: send the last 3 years of daily data instead.
         for m, full in zip(macro, store.get("macro", [])):
@@ -254,6 +265,59 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         watch = set(cfg["quotes"].get("watchlist", [])) | {t["symbol"] for t in store.get("trending", [])}
         return brief.build(tiles, sectors, intel.data, store.get("calendar", []), store.get("stories", []),
                            current_signals(), watch, time.time())
+
+    def brief_now() -> dict:
+        return daily_brief()
+
+    def tiles_now() -> list[dict]:
+        quotes = store.get("quotes", {})
+        return [{**m, "quote": with_fallback(quotes, m["symbol"])} for m in cfg["markets"]]
+
+    app.include_router(public_api.build_router(store, cfg, tiles_now, current_signals, brief_now))
+
+    # --- monitors and alerts ---------------------------------------------------------------------
+    async def watch_monitors():
+        await asyncio.sleep(45)             # let the first refreshes land
+        while True:
+            try:
+                if store.get("monitors", []):
+                    monitors.evaluate(store, current_signals())
+            except Exception:  # noqa: BLE001 - a bad monitor must not stop the checks
+                log.exception("monitor check failed")
+            await asyncio.sleep(60)
+
+    @app.get("/api/monitors")
+    def monitor_list():
+        alerts = store.get("alerts", [])
+        return {"monitors": store.get("monitors", []), "alerts": alerts[:100], "unseen": sum(1 for a in alerts if not a.get("seen")),
+                "now": time.time(), "signal_kinds": list(monitors.SIGNAL_KINDS)}
+
+    @app.post("/api/monitors")
+    async def monitor_add(request: Request):
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("send one monitor as an object")
+            made = monitors.add(store, body)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        monitors.evaluate(store, current_signals())   # a new monitor reports straight away where it can
+        return made
+
+    @app.delete("/api/monitors/{monitor_id}")
+    def monitor_remove(monitor_id: str):
+        if not monitors.remove(store, monitor_id):
+            raise HTTPException(404, "no such monitor")
+        return {"removed": monitor_id}
+
+    @app.post("/api/alerts/seen")
+    def alerts_seen():
+        return {"marked": monitors.mark_seen(store)}
+
+    @app.post("/api/alerts/clear")
+    def alerts_clear():
+        store.put("alerts", [])
+        return {"cleared": True}
 
     @app.get("/api/health")
     def health():

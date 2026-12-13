@@ -429,3 +429,27 @@ a:hover { text-decoration-color: var(--ember); }
 .radar { display: grid; gap: 6px; margin: 14px 0 4px; }
 .radar-line { display: grid; grid-template-columns: 76px 1fr; gap: 12px; align-items: baseline; margin: 0; font-size: 13px; padding: 2px 0 2px 12px; border-left: 2px solid var(--hairline); color: inherit; }
 .radar-line.up { border-left-color: var(--up); } .radar-line.down { border-left-color: var(--down); } .radar-line.warn { border-left-color: var(--ember); }
+
+/* Alerts and monitors */
+.alerts { grid-template-columns: 1fr; }
+.monitor-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.monitor-form input, .monitor-form select { background: transparent; color: var(--ink); border: 0; border-bottom: 1px solid var(--edge); padding: 5px 2px; font: inherit; font-size: 13px; min-width: 0; }
+.monitor-form select option { background: var(--ground, #0b0c0f); color: var(--ink); }
+.monitor-form input.wide { flex: 1 1 180px; }
+.monitor-list { list-style: none; margin: 0; padding: 0; }
+.monitor-list li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--hairline); font-size: 13px; }
+
+/* Cmd+K */
+.kbd { font-family: var(--font-mono); font-size: 11px; white-space: nowrap; }
+.palette-back { place-items: start center; padding-top: 12vh; }
+.palette { width: min(620px, 100%); background: var(--ground, #0b0c0f); border: 1px solid var(--edge); }
+.palette input { width: 100%; background: transparent; color: var(--ink); border: 0; border-bottom: 1px solid var(--hairline); padding: 14px 16px; font: inherit; font-size: 15px; outline: none; }
+.palette ul { list-style: none; margin: 0; padding: 4px 0; max-height: 52vh; overflow: auto; }
+.palette li { display: flex; align-items: baseline; gap: 12px; padding: 7px 16px; cursor: pointer; font-size: 13px; }
+.palette li.on { background: var(--ground-hover); }
+.palette-group { flex: 0 0 56px; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-faint); }
+.palette-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.palette-hint { color: var(--ink-faint); font-size: 12px; }
+.palette-none { cursor: default; }
+.palette-foot { margin: 0; padding: 8px 16px; font-size: 11px; border-top: 1px solid var(--hairline); }
+@media (max-width: 699px) { .kbd { display: none; } }
