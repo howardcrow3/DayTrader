@@ -130,7 +130,12 @@ export interface Health {
 
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);
-  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  if (!r.ok) {
+    const body = await r.text();
+    let why = body;
+    try { why = (JSON.parse(body) as { detail?: string }).detail ?? body; } catch { /* not JSON: show it as it came */ }
+    throw new Error(why.slice(0, 200) || `error ${r.status}`);
+  }
   return r.json() as Promise<T>;
 }
 
