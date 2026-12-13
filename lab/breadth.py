@@ -86,13 +86,18 @@ def compute(close: pd.DataFrame, min_price: float = 5.0, history: int = 120, blo
             "latest": rows[-1], "history": rows, "made": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
 
 
+def close_panel(store: Store, symbols: list[str] | None, start: str, end: str) -> pd.DataFrame:
+    """Closes as dates x symbols (float32), streamed a stored file at a time by data.load_panel."""
+    return data.load_panel(store, symbols, start, end, fields=("close",))["close"]
+
+
 def write(store: Store, data_dir: Path, today: dt.date | None = None, min_price: float = 5.0) -> dict | None:
     """Work breadth out from the stored bars and save it. Returns what was saved."""
     today = today or dt.date.today()
     assets = store.get_frame("universe/assets.parquet")
     symbols = data.listed(assets) if assets is not None else None
     start = (today - dt.timedelta(days=640)).isoformat()   # 252 trading days of look-back plus the history shown
-    close = data.load_panel(store, symbols, start, today.isoformat(), fields=("close",))["close"]
+    close = close_panel(store, symbols, start, today.isoformat())
     out = compute(close, min_price)
     if out is None:
         log.info("breadth: not enough bars stored yet")

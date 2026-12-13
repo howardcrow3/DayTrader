@@ -101,3 +101,25 @@ def test_build_ranks_everything_survives_a_bad_rule_and_serves_it(tmp_path):
     api = TestClient(create_app(load_config(), store, background=False))
     body = api.get("/api/signals").json()
     assert [s["id"] for s in body["signals"]] == ["converge:NVDA"] and body["at"] > 0  # no intel data in this app
+
+
+def test_a_ticker_stamped_by_the_per_stock_feed_alone_does_not_claim_a_story():
+    from collections import Counter
+
+    from dashboard import stories
+    feed = stories.TICKER_NEWS
+    lockout = {"articles": [{"source": "CNBC", "tickers": ["PFG"]}, {"source": "WSJ", "tickers": []}, {"source": "MarketWatch", "tickers": []},
+                            {"source": feed, "tickers": ["AVGO"]}],          # general news listed under AVGO's feed
+               "entities": Counter({"$PFG": 1, "$AVGO": 1, "principal": 3})}
+    assert stories.story_tickers(lockout) == ["PFG"]
+    half = {"articles": [{"source": "CNBC", "tickers": []}, {"source": "WSJ", "tickers": []}, {"source": feed, "tickers": ["AVGO"]},
+                         {"source": feed, "tickers": ["AVGO"]}], "entities": Counter({"$AVGO": 2, "principal": 2})}
+    assert stories.story_tickers(half) == []                                 # two stamps out of four are still only stamps
+    chips = {"articles": [{"source": feed, "tickers": ["AVGO"]}, {"source": "CNBC", "tickers": []}, {"source": feed, "tickers": ["AVGO"]}],
+             "entities": Counter({"$AVGO": 3})}                              # CNBC names the company: the entity count exceeds the stamps
+    assert stories.story_tickers(chips) == ["AVGO"]
+    solo = {"articles": [{"source": feed, "tickers": ["AVGO"]}], "entities": Counter({"$AVGO": 1})}
+    assert stories.story_tickers(solo) == ["AVGO"]                           # the feed's own stories keep their ticker
+    # and the per-stock feed is not counted as an outlet when deciding a story is widely carried
+    card = {"id": "s", "title": "t", "tickers": ["AVGO"], "outlets": ["CNBC", feed], "last": NOW - H}
+    assert signals.converge([card], [], {}, [], {"AVGO": {"change_pct": 8.7}}, NOW) == []
