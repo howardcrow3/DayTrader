@@ -102,7 +102,8 @@ def build(tiles: list[dict], sectors: list[dict], intel_data, calendar: list[dic
              ("Mood", mood_line(intel_data("fear_greed"), intel_data("regime"), intel_data("breadth"))),
              ("Rates", rates_line(intel_data("curve"))),
              ("Today", today_line(calendar, intel_data("earnings") or [], watch, today))]
-    top = signal_rows[0] if signal_rows else None
+    # A stock, a gauge or the news leads; a prediction market leads only when nothing else is going on.
+    top = next((s for s in signal_rows if s["kind"] != "odds"), signal_rows[0] if signal_rows else None)
     return {"date": today.isoformat(), "weekday": today.strftime("%A"),
             "headline": top["title"] if top else None, "headline_kind": top["kind"] if top else None,
             "lines": [{"label": k, "text": v} for k, v in lines if v],

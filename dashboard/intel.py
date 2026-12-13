@@ -593,8 +593,14 @@ class Intel:
         token = os.environ.get("TIINGO_API_KEY")
         if not token:
             return []
+        # Daily closes change once a day. They are kept in the store as well as in memory, so a restart
+        # does not spend a dozen calls of Tiingo's 50 an hour fetching them again.
         hit = self._daily.get(symbol)
-        if hit and time.time() - hit[0] < 6 * 3600:
+        if not hit:
+            saved = self.store.get(f"daily:{symbol}")
+            hit = (saved["at"], saved["closes"]) if saved else None
+        if hit and time.time() - hit[0] < 12 * 3600 and len(hit[1]) >= min(days, 30):
+            self._daily[symbol] = hit
             return hit[1]
         start = (dt.date.today() - dt.timedelta(days=days)).isoformat()
         r = await client.get(tiingo.DAILY_URL.format(t=tiingo.to_tiingo(symbol)), params={"startDate": start},
@@ -602,6 +608,7 @@ class Intel:
         r.raise_for_status()
         closes = [float(row.get("adjClose") or row["close"]) for row in r.json() if row.get("close") is not None]
         self._daily[symbol] = (time.time(), closes)
+        self.store.put(f"daily:{symbol}", {"at": time.time(), "closes": closes})
         return closes
 
     # jobs --------------------------------------------------------------------

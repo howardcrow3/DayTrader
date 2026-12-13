@@ -149,7 +149,7 @@ def test_tiles_nothing_else_quotes_show_the_fund_that_tracks_them(tmp_path):
     tiles = {m["symbol"]: m["quote"] for m in TestClient(create_app(cfg, store, background=False)).get("/api/overview").json()["markets"]}
     assert tiles["ES=F"] == {"symbol": "ES=F", "price": 601.2, "change_pct": 0.4, "proxy": "SPY"}
     assert tiles["^GSPC"]["source"] == "fred" and "proxy" not in tiles["^GSPC"]  # a real series always wins
-    assert tiles["^RUT"] is None  # a stale fund quote is not passed off as the index
+    assert tiles["^RUT"]["proxy"] == "IWM" and tiles["^RUT"]["stale"]  # an old fund quote beats a blank tile, and says it is old
     assert tiles["DX-Y.NYB"] is None
     # seen live: an old Yahoo value marked stale sat in the cache and hid the fresh fund quote
     store.put("quotes", {**store.get("quotes"), "ES=F": {"symbol": "ES=F", "price": 6000.0, "stale": True},

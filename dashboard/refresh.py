@@ -48,6 +48,7 @@ class Refresher:
         self.cfg = cfg
         self.store = store
         self.status: dict[str, dict] = {}
+        self._quotes_ran = False
         self._live_cache: dict[str, tuple[float, dict]] = {}
         self.sec_pacer = sec.Pacer(cfg.get("insiders", {}).get("sec_requests_per_second", 5))
         scfg = cfg.get("stories", {})
@@ -99,6 +100,15 @@ class Refresher:
         elif not use_alpaca:
             yahoo_syms += stock_syms
 
+        # A restart must not spend a quote call when the stored quotes are only minutes old: the free
+        # Tiingo plan allows 50 calls an hour and a night of deploys used them all up.
+        age = time.time() - (self.store.updated_at("quotes") or 0)
+        if not self._quotes_ran and age < float(os.environ.get("QUOTES_REUSE_SECONDS", 300)) and self.store.get("quotes"):
+            self._quotes_ran = True
+            log.info("quotes: reusing stored quotes from %.0f s ago", age)
+            return
+        self._quotes_ran = True
+
         errors: dict = {}
         quotes: dict = {}
         async with net.client() as c:
@@ -127,6 +137,12 @@ class Refresher:
         for sym in errors:
             if sym in old and sym not in quotes:
                 quotes[sym] = {**old[sym], "stale": True}
+        # A provider that refuses the whole request (rate limit, outage) reports one error, not one per
+        # symbol: keep every quote it would have refreshed, marked stale, so the page does not empty.
+        if any(k in errors for k in ("tiingo", "alpaca")):
+            for sym in stock_syms:
+                if sym in old and sym not in quotes:
+                    quotes[sym] = {**old[sym], "stale": True}
         self.store.put("quotes", quotes)
         # A strip symbol Yahoo refused is not a fault when FRED already fills its tile: report it as covered.
         fallback = self.store.get("market_fallback", {})

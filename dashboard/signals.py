@@ -169,17 +169,21 @@ def gauges(data: dict) -> list[dict]:
 
 
 # --- prediction markets --------------------------------------------------------------------------
-def odds_moves(predictions: list[dict], min_move: float = 0.10, min_volume: float = 50_000) -> list[dict]:
+def odds_moves(predictions: list[dict], min_move: float = 0.10, min_volume: float = 250_000, keep: int = 3) -> list[dict]:
+    """Seen live: settled markets (0% or 100%) and thinly traded novelty bets swamped the list, so both are
+    left out, an odds move never outranks a market gauge at an extreme, and only the busiest few are kept."""
     out = []
-    for p in predictions:
+    for p in sorted(predictions, key=lambda p: -(p.get("volume_24h") or 0)):
         lead = p.get("lead") or {}
-        chg = lead.get("chg_1d")
+        chg, yes = lead.get("chg_1d"), lead.get("yes")
         if chg is None or abs(chg) < min_move or (p.get("volume_24h") or 0) < min_volume:
             continue
+        if yes is None or not 0.05 <= yes <= 0.95:
+            continue                                # decided, or as good as: no longer news
         out.append(_sig("odds", str(p["id"]), "up" if chg > 0 else "down", f"Odds moved {abs(chg) * 100:.0f} points: {p['title']}",
                         f"\"{lead.get('question')}\" is now {lead.get('yes', 0) * 100:.0f}% on {p.get('source', 'the market')}.",
-                        40 + abs(chg) * 200, url=p.get("url")))
-    return out
+                        min(65, 35 + abs(chg) * 100), url=p.get("url")))
+    return out[:keep]
 
 
 # --- the world -------------------------------------------------------------------------------------
