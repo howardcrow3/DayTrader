@@ -168,26 +168,36 @@ def score(story: dict, now: float, boost_tickers: set[str], half_life_h: float =
 TICKER_NEWS = "Yahoo Finance (by ticker)"  # per-stock headline feed; every item is stamped with that stock's ticker
 
 
+ROUNDUP = re.compile(r"biggest (?:stock )?mov|stocks making|stock movers|movers:|stocks to watch|& more|and more\b|premarket|midday", re.I)
+
+
+def _is_roundup(article: dict, named: set[str]) -> bool:
+    """A headline listing several companies ("Stocks making the biggest moves: A, B, C & more")."""
+    return len(named) >= 3 or bool(ROUNDUP.search(article.get("title") or ""))
+
+
 def story_tickers(story: dict, limit: int = 6) -> list[str]:
     """Tickers a story is about, most mentioned first.
 
-    A headline from a stock's own feed carries that stock's ticker whether or not it is about the stock
-    (the feed mixes in general news). Seen live: one such headline pinned AVGO on a story about a 401(k)
-    provider, and still did when two of the story's four articles came from that feed. So a ticker that
-    only the per-stock feed vouches for counts only when the whole story comes from that feed.
+    Two kinds of article name a stock without the story being about it, so on their own they do not count:
+    a headline from a stock's own feed, which is stamped with that ticker whatever it says, and a roundup
+    of the day's movers. Seen live: CNBC's "Stocks making the biggest moves Friday: Broadcom, United
+    Airlines, CoreWeave, Principal Financial & more" was grouped with two articles about Principal
+    Financial and pinned AVGO on that story. A ticker from such an article counts only when another,
+    ordinary article in the story names it too, or when the story has no ordinary articles at all.
     """
-    counts, weak = Counter(), Counter()
+    strong, weak, ordinary = Counter(), Counter(), 0
     for a in story["articles"]:
-        (weak if a.get("source") == TICKER_NEWS else counts).update(a.get("tickers", []))
-    for e, n in story["entities"].items():
-        # every article's tickers are also entities, so only what is left after the feed's own stamps counts here
-        if e.startswith("$") and n > weak[e[1:]]:
-            counts[e[1:]] += n - weak[e[1:]]
-    only_feed = all(a.get("source") == TICKER_NEWS for a in story["articles"])
+        named = set(a.get("tickers", [])) | {e[1:] for e in a.get("_entities", []) if e.startswith("$")}
+        if a.get("source") == TICKER_NEWS or _is_roundup(a, named):
+            weak.update(named)
+        else:
+            ordinary += 1
+            strong.update(named)
     for t, n in weak.items():
-        if t in counts or only_feed:
-            counts[t] += n
-    return [t for t, _ in counts.most_common(limit)]
+        if t in strong or not ordinary:
+            strong[t] += n
+    return [t for t, _ in strong.most_common(limit)]
 
 
 def membership_key(story: dict) -> str:
