@@ -21,7 +21,7 @@ import time
 from collections import Counter
 
 from . import geo
-from .stories import TICKER_NEWS
+from .stories import COMPANIES, TICKER_NEWS, entities
 
 log = logging.getLogger("dashboard.signals")
 DAY = 86400
@@ -30,6 +30,11 @@ JOIN = {1: "{0}", 2: "{0} and {1}", 3: "{0}, {1} and {2}"}
 
 def _join(words: list[str]) -> str:
     return JOIN[len(words)].format(*words) if len(words) in JOIN else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def _list(words: list[str], most: int = 4) -> str:
+    words = words[:most] + ([f"{len(words) - most} more"] if len(words) > most else [])
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
 def _sig(kind: str, key: str, tone: str, title: str, detail: str, score: float, **extra) -> dict:
@@ -51,7 +56,13 @@ def converge(stories: list[dict], filings: list[dict], flags: dict, earnings: li
         outlets = [o for o in card.get("outlets", []) if o != TICKER_NEWS]   # the per-stock feed is not an outlet
         if now - card.get("last", 0) > DAY or len(outlets) < 2:
             continue
-        for sym in card.get("tickers", []):
+        # Only the stock the story is about. Seen live: a story on Nvidia's chip supply named Micron in
+        # passing, and with Micron up 6.6% it was reported as "MU: 2 outlets on one story".
+        tickers = card.get("tickers", [])
+        in_title = {e[1:] for e in entities(card.get("title") or "", "", [], COMPANIES) if e.startswith("$")}
+        for sym in tickers:
+            if sym != tickers[0] and sym not in in_title:
+                continue
             add(sym, "news", f"{len(outlets)} outlets on one story")
             story_of.setdefault(sym, card)
     for f in filings:
@@ -100,11 +111,12 @@ def topic_surges(items: list[dict], now: float, hours: int = 6, min_count: int =
     if not older or cut - min(older) < DAY:
         return []                                   # under a day of history: no idea what usual is
     spans_before = (cut - min(older)) / (hours * 3600)
-    recent, before, sample = Counter(), Counter(), {}
+    recent, before, sample, oldest = Counter(), Counter(), {}, {}
     for i in sorted(items, key=lambda i: -i["published"]):
         if i["published"] > now + 3600:
             continue
         for t in i.get("topics") or []:
+            oldest[t] = i["published"]              # newest first, so the last one written is the oldest
             if i["published"] >= cut:
                 recent[t] += 1
                 sample.setdefault(t, i)
@@ -112,6 +124,8 @@ def topic_surges(items: list[dict], now: float, hours: int = 6, min_count: int =
                 before[t] += 1
     out = []
     for topic, n in recent.items():
+        if cut - oldest[topic] < DAY:
+            continue                                # a topic first seen today has no usual pace either
         usual = before[topic] / spans_before
         if n < min_count or n < min_ratio * max(usual, 0.5):
             continue
@@ -121,6 +135,21 @@ def topic_surges(items: list[dict], now: float, hours: int = 6, min_count: int =
                         f"{'More than 10' if ratio > 10 else f'About {ratio:.1f}'} times the usual pace. Latest: {first['title']}", 35 + 9 * ratio,
                         url=first.get("link")))
     return out
+
+
+def price_first(stories: list[dict], now: float, min_before: float = 2.0, keep: int = 3) -> list[dict]:
+    """A stock that had already made most of its move when the first headline appeared."""
+    out = []
+    for card in stories:
+        lead = card.get("lead") or {}
+        if lead.get("verdict") != "price" or abs(lead.get("before_pct") or 0) < min_before or now - card.get("first", 0) > DAY:
+            continue
+        b = lead["before_pct"]
+        out.append(_sig("lead", lead["symbol"], "up" if b > 0 else "down", f"{lead['symbol']} moved {b:+.1f}% before the first headline",
+                        f"{card['title']} The stock is {lead['total_pct']:+.1f}% on the day; {lead['after_pct']:+.1f}% of that came after the news.",
+                        48 + min(24, abs(b) * 3), symbol=lead["symbol"], story_id=card["id"]))
+    out.sort(key=lambda s: -s["score"])
+    return out[:keep]
 
 
 # --- market gauges at an extreme -------------------------------------------------------------------
@@ -147,15 +176,22 @@ def gauges(data: dict) -> list[dict]:
         elif len(series) > 30 and min(series[-30:-1]) < 0:
             out.append(_sig("gauge", "curve_un", "warn", f"Yield curve just turned positive ({sp['latest']:+.2f})",
                             "It was inverted within the last 30 sessions.", 66))
-    for card in (data.get("stress") or {}).get("cards", []):
-        if card.get("level") in ("elevated", "high"):
-            out.append(_sig("gauge", f"stress:{card['id']}", "down", f"{card['label']} is {card['level']}",
-                            f"Higher than {card.get('percentile')}% of readings in its history.", 60 if card["level"] == "elevated" else 78))
-    for row in (data.get("cot") or {}).get("rows", []):
-        p = row.get("percentile")
-        if p is not None and (p >= 95 or p <= 5):
-            out.append(_sig("gauge", f"cot:{row['code']}", "warn", f"Speculators near a three-year extreme {'long' if p >= 95 else 'short'} in {row['label']}",
-                            f"Net futures position higher than {p}% of weeks in the last three years.", 58))
+    # One line per family. Seen live: three stress gauges and three futures positions each took a row
+    # of their own and pushed everything else down the list.
+    hot = [c for c in (data.get("stress") or {}).get("cards", []) if c.get("level") in ("elevated", "high")]
+    if hot:
+        hot.sort(key=lambda c: (c["level"] != "high", -(c.get("percentile") or 0)))
+        level = hot[0]["level"]
+        names = [c["label"] for c in hot]
+        title = f"{names[0]} is {level}" if len(hot) == 1 else f"{len(hot)} stress gauges are {'high' if level == 'high' else 'elevated'}: {_list(names)}"
+        detail = "; ".join(f"{c['label']} above {c.get('percentile')}% of its history" for c in hot[:4])
+        out.append(_sig("gauge", "stress", "down", title, detail + ".", (78 if level == "high" else 60) + min(8, 2 * (len(hot) - 1))))
+    for side in ("long", "short"):
+        rows = [r for r in (data.get("cot") or {}).get("rows", [])
+                if r.get("percentile") is not None and (r["percentile"] >= 95 if side == "long" else r["percentile"] <= 5)]
+        if rows:
+            out.append(_sig("gauge", f"cot:{side}", "warn", f"Speculators near a three-year extreme {side} in {_list([r['label'] for r in rows])}",
+                            "Net futures positions compared with every week of the last three years.", 56 + min(8, 2 * len(rows))))
     aaii = data.get("aaii")
     if aaii and abs(aaii.get("spread") or 0) >= 20:
         s = aaii["spread"]
@@ -208,10 +244,13 @@ def build(store, intel_data, now: float | None = None, limit: int = 24) -> list[
     now = now or time.time()
     news = store.list_news(limit=5000)
     world = intel_data("world") or {}
+    marker = store.get("news_feeds") or {}
+    feeds_changed = None if marker.get("first") else marker.get("at")   # the first run ever is not a change
     rules = [
         lambda: converge(store.get("stories", []), intel_data("filings") or [], store.get("insider_flags", {}),
                          intel_data("earnings") or [], store.get("quotes", {}), now),
-        lambda: topic_surges(news, now),
+        lambda: [] if feeds_changed and now - feeds_changed < DAY + 6 * 3600 else topic_surges(news, now),
+        lambda: price_first(store.get("stories", []), now),
         lambda: gauges({k: intel_data(k) for k in ("fear_greed", "curve", "stress", "cot", "aaii", "breadth")}),
         lambda: odds_moves(intel_data("predictions") or []),
         lambda: world_signals(world.get("events", []), geo.news_heat(news, now), now),

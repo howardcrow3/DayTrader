@@ -28,7 +28,7 @@ const BREAKPOINTS = { lg: 1400, md: 1000, sm: 700, xs: 0 };
 const COLS = { lg: 12, md: 8, sm: 6, xs: 1 };
 
 type Box = [string, number, number, number, number];
-const ROW_HEIGHT = 30, ROW_GAP = 28, TILE_MIN = 104, TILE_GAP = 16;  // one grid row and the gap between panels, in pixels
+const ROW_HEIGHT = 30, ROW_GAP = 28, TILE_MIN = 104, TILE_GAP = 16, TILE_ROW_GAP = 12;  // one grid row and the gap between panels, in pixels
 const box = (b: Box[]): Layout[] => b.map(([i, x, y, w, h]) => ({ i, x, y, w, h, minW: 1, minH: 3 }));
 
 /** Layout A, "Trading desk": markets strip, then live+sectors | stocks | stories, then economy + calendar. */
@@ -110,6 +110,7 @@ export function App() {
     const panel = document.querySelector<HTMLElement>('.panel[aria-label="Markets"]');
     const tiles = panel?.querySelector<HTMLElement>(".tiles"), head = panel?.querySelector<HTMLElement>(".panel-head"), body = panel?.querySelector<HTMLElement>(".panel-body");
     if (!panel || !tiles || !head || !body) return;
+    let spread = 0;
     const fit = () => {
       if (!tiles.offsetHeight) return;
       // Even rows: 12 tiles sit as 12, 6+6 or 4+4+4, never 10 with 2 left over.
@@ -118,8 +119,14 @@ export function App() {
       const want = `repeat(${cols}, minmax(0, 1fr))`;
       if (tiles.style.gridTemplateColumns !== want) tiles.style.gridTemplateColumns = want;
       const pad = getComputedStyle(body);
-      const px = head.offsetHeight + tiles.offsetHeight + parseFloat(pad.paddingTop) + parseFloat(pad.paddingBottom);
+      const gaps = Math.ceil(tileCount / cols) - 1;
+      const px = head.offsetHeight + tiles.offsetHeight - spread * gaps + parseFloat(pad.paddingTop) + parseFloat(pad.paddingBottom);
       const rows = Math.max(2, Math.ceil((px + ROW_GAP) / (ROW_HEIGHT + ROW_GAP)));
+      // Panels snap to whole grid rows, so share what is left over between the tile rows rather than
+      // leaving it as a strip underneath.
+      const spare = rows * ROW_HEIGHT + (rows - 1) * ROW_GAP - px;
+      const next = gaps > 0 ? Math.max(0, Math.floor(spare / gaps)) : 0;
+      if (next !== spread) { spread = next; tiles.style.rowGap = `${TILE_ROW_GAP + spread}px`; }
       setLayouts((prev) => {
         let changed = false;
         const next: Layouts = {};
@@ -130,7 +137,7 @@ export function App() {
     const watch = new ResizeObserver(fit);
     watch.observe(tiles);
     fit();
-    return () => watch.disconnect();
+    return () => { watch.disconnect(); tiles.style.rowGap = ""; tiles.style.gridTemplateColumns = ""; };
   }, [narrow, tileCount]);
   const panels = [
     <div key="markets"><Panel title="Markets"><Markets items={data?.markets ?? []} /></Panel></div>,

@@ -65,10 +65,10 @@ def test_gauges_speak_only_at_extremes():
             "cot": {"rows": [{"code": "13874A", "label": "S&P 500 (E-mini)", "percentile": 3}]},
             "aaii": {"spread": -28.0}, "breadth": {"market": {"latest": {"above50": 12.0}}}}
     got = {s["id"]: s for s in signals.gauges(wild)}
-    assert set(got) == {"gauge:fear_greed", "gauge:fear_greed_swing", "gauge:curve", "gauge:stress:NFCI", "gauge:cot:13874A", "gauge:aaii", "gauge:breadth"}
+    assert set(got) == {"gauge:fear_greed", "gauge:fear_greed_swing", "gauge:curve", "gauge:stress", "gauge:cot:short", "gauge:aaii", "gauge:breadth"}
     assert got["gauge:fear_greed"]["title"] == "Fear and greed at 18: extreme fear" and got["gauge:fear_greed"]["tone"] == "down"
     assert "22 points toward fear" in got["gauge:fear_greed_swing"]["title"]
-    assert "12 sessions" in got["gauge:curve"]["detail"] and "extreme short in S&P 500" in got["gauge:cot:13874A"]["title"]
+    assert "12 sessions" in got["gauge:curve"]["detail"] and "extreme short in S&P 500" in got["gauge:cot:short"]["title"]
     back = signals.gauges({"curve": {"spread_10y_2y": {"latest": 0.05, "series": [["d", -0.1]] * 20 + [["d", 0.05]] * 15}}})
     assert [s["id"] for s in back] == ["gauge:curve_un"]
 
@@ -129,3 +129,29 @@ def test_feed_stamps_and_roundups_do_not_pin_a_ticker_on_a_story():
     # and the per-stock feed is not counted as an outlet when deciding a story is widely carried
     card = {"id": "s", "title": "t", "tickers": ["AVGO"], "outlets": ["CNBC", feed], "last": NOW - H}
     assert signals.converge([card], [], {}, [], {"AVGO": {"change_pct": 8.7}}, NOW) == []
+
+
+def test_gauges_of_one_family_share_a_line():
+    data = {"stress": {"cards": [{"id": "VIX", "label": "VIX", "level": "high", "percentile": 89},
+                                 {"id": "HY", "label": "High-yield bond spread", "level": "high", "percentile": 98},
+                                 {"id": "IG", "label": "Investment-grade spread", "level": "elevated", "percentile": 86},
+                                 {"id": "NFCI", "label": "Chicago Fed index", "level": "normal", "percentile": 40}]},
+            "cot": {"rows": [{"code": "a", "label": "Natural gas", "percentile": 2}, {"code": "b", "label": "Crude oil (WTI)", "percentile": 4},
+                             {"code": "c", "label": "Silver", "percentile": 1}, {"code": "d", "label": "Gold", "percentile": 97}]}}
+    got = {s["id"]: s for s in signals.gauges(data)}
+    assert set(got) == {"gauge:stress", "gauge:cot:short", "gauge:cot:long"}
+    assert got["gauge:stress"]["title"] == "3 stress gauges are high: High-yield bond spread, VIX and Investment-grade spread"
+    assert got["gauge:cot:short"]["title"].endswith("short in Natural gas, Crude oil (WTI) and Silver")
+    assert got["gauge:cot:long"]["title"].endswith("long in Gold")
+    assert got["gauge:stress"]["score"] > got["gauge:cot:short"]["score"] > got["gauge:cot:long"]["score"]
+
+
+def test_a_stock_named_in_passing_does_not_inherit_the_story():
+    now = 1_800_000_000.0
+    card = {"id": "s1", "title": "Nvidia is changing the way it supplies its new chips", "tickers": ["NVDA", "MU"],
+            "outlets": ["CNBC Markets", "MarketWatch"], "last": now - 600}
+    quotes = {"MU": {"change_pct": 6.6}, "NVDA": {"change_pct": 3.2}}
+    got = {s["id"] for s in signals.converge([card], [], {}, [], quotes, now)}
+    assert got == {"converge:NVDA"}
+    both = {**card, "title": "Nvidia and Micron sign a supply deal"}
+    assert {s["id"] for s in signals.converge([both], [], {}, [], quotes, now)} == {"converge:NVDA", "converge:MU"}

@@ -6,7 +6,7 @@ import { ago, arrow, compact, dir, fmtChange, fmtDate, fmtMacro, fmtPrice } from
 import { MacroChart } from "./MacroChart";
 import { PriceChart } from "./PriceChart";
 import { money, scoreClass, what, who } from "./Insiders";
-import { TONE } from "./Stories";
+import { TONE, leadText } from "./Stories";
 
 const RANGES: [string, string][] = [["1d", "1D"], ["5d", "5D"], ["1mo", "1M"], ["6mo", "6M"], ["1y", "1Y"], ["5y", "5Y"], ["max", "Max"]];
 
@@ -156,10 +156,12 @@ function StoryDetail({ id, overview }: { id: string; overview?: Overview }) {
     <>
       <header className="d-head">
         <div>
-          <p className="kicker">{s.topics.join(" · ") || "Story"}</p>
+          <p className="kicker">{[s.kind, ...s.topics.filter((t) => t !== s.kind)].filter(Boolean).join(" · ") || "Story"}</p>
           <h1>{s.title}</h1>
           <p className="muted small">{s.count} articles from {s.outlets.length} {s.outlets.length === 1 ? "source" : "sources"} · first seen {ago(s.first)} · updated {ago(s.last)}
+            {s.tier_label && <> · best source: {s.tier_label.toLowerCase()}</>}
             {tone && <> · <span className={tone.cls}>{tone.label}</span></>}</p>
+          {s.lead && <p className="small"><strong>{s.lead.verdict === "price" ? "The price moved first." : s.lead.verdict === "news" ? "The headline came first." : "Price and headline moved together."}</strong> {leadText(s.lead)}</p>}
         </div>
       </header>
       {s.summary ? <p className="lede">{s.summary}</p> : <p className="muted">No summary yet. {s.summarized ? "" : "Summaries need an Anthropic credential; see the README."}</p>}

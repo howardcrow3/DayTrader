@@ -13,6 +13,7 @@ import math
 import re
 import time
 from collections import Counter, defaultdict
+from . import newsintel
 
 log = logging.getLogger("dashboard.stories")
 
@@ -156,10 +157,15 @@ def representative(story: dict) -> dict:
     return arts[max(range(len(arts)), key=scores.__getitem__)]
 
 
-def score(story: dict, now: float, boost_tickers: set[str], half_life_h: float = 6.0) -> float:
-    outlets = len({a["source"] for a in story["articles"]})
+def score(story: dict, now: float, boost_tickers: set[str], half_life_h: float = 6.0, tiers: dict | None = None) -> float:
+    names = {a["source"] for a in story["articles"]}
+    outlets = len(names)
     age_h = max(0.0, (now - story["last"]) / 3600)
-    s = (outlets + 0.25 * len(story["articles"])) * 0.5 ** (age_h / half_life_h)
+    weight = 1.0
+    if tiers is not None:   # an official release outranks the same story from an aggregator
+        outlets = newsintel.outlet_weight(names, tiers)
+        weight = newsintel.TIER_WEIGHT[newsintel.best_tier(names, tiers)]
+    s = (outlets + 0.25 * len(story["articles"])) * 0.5 ** (age_h / half_life_h) * weight
     if boost_tickers & set(story_tickers(story)):
         s *= 1.5
     return s
@@ -205,7 +211,7 @@ def membership_key(story: dict) -> str:
     return hashlib.sha1(",".join(sorted(a["id"] for a in story["articles"])).encode()).hexdigest()[:16]
 
 
-def to_card(story: dict, now: float, boost: set[str], summary: dict | None) -> dict:
+def to_card(story: dict, now: float, boost: set[str], summary: dict | None, tiers: dict | None = None) -> dict:
     rep = representative(story)
     arts = sorted(story["articles"], key=lambda a: a["published"])
     topics = Counter(t for a in arts for t in a.get("topics", []))
@@ -222,7 +228,7 @@ def to_card(story: dict, now: float, boost: set[str], summary: dict | None) -> d
         "count": len(arts),
         "first": arts[0]["published"],
         "last": arts[-1]["published"],
-        "score": round(score(story, now, boost), 4),
+        "score": round(score(story, now, boost, tiers=tiers), 4),
         "articles": [
             {k: a.get(k) for k in ("id", "source", "title", "link", "summary", "published")} for a in reversed(arts)
         ],
@@ -325,13 +331,15 @@ async def build(store, cfg: dict, summarizer: Summarizer | None, now: float | No
     for s in stories:
         prev = cache.get(s["id"])
         cards.append((s, prev["data"] if prev else None))
-    cards.sort(key=lambda x: -score(x[0], now, boost))
+    tiers = newsintel.feed_tiers(cfg)
+    trail, quotes = store.get("trail", {}), store.get("quotes", {})
+    cards.sort(key=lambda x: -score(x[0], now, boost, tiers=tiers))
 
     budget = scfg.get("max_summaries_per_run", 8)
     min_outlets = scfg.get("summarize_min_outlets", 2)
     out = []
     for s, summ in cards[: scfg.get("max_stories", 60)]:
-        card = to_card(s, now, boost, summ)
+        card = to_card(s, now, boost, summ, tiers)
         key = membership_key(s)
         stale = not summ or cache.get(s["id"], {}).get("key") != key
         if summarizer and stale and budget > 0 and len(card["outlets"]) >= min_outlets:
@@ -343,7 +351,8 @@ async def build(store, cfg: dict, summarizer: Summarizer | None, now: float | No
             budget -= 1
             if fresh:
                 cache[s["id"]] = {"key": key, "data": fresh, "at": now}
-                card = to_card(s, now, boost, fresh)
+                card = to_card(s, now, boost, fresh, tiers)
+        card.update(newsintel.annotate(card, tiers, trail, quotes, now))
         out.append(card)
     keep = {c["id"] for c in out}
     store.put("summaries", {k: v for k, v in cache.items() if k in keep})

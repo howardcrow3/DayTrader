@@ -328,6 +328,44 @@ def test_probe_treats_a_gate_page_as_unreachable_even_with_status_200():
     assert _probe(data, "Stooq", "https://stooq.com/q/d/l/", {"expect": "Date,Open"})["ok"]
 
 
+def test_probe_never_calls_a_keyed_site_working_when_it_refuses_us(monkeypatch):
+    import httpx
+    seen = {}
+
+    def finnhub(request):
+        seen["token"] = request.url.params.get("token")
+        return httpx.Response(200 if seen["token"] == "good" else 401, json={"error": "Invalid API key"})
+
+    opts = {"key": ("FINNHUB_API_KEY", "param:token")}
+    monkeypatch.delenv("FINNHUB_API_KEY", raising=False)
+    row = _probe(finnhub, "Finnhub", "https://finnhub.io/x", opts)
+    assert not row["ok"] and row["needs"] == "FINNHUB_API_KEY" and "needs a key" in row["error"]
+    monkeypatch.setenv("FINNHUB_API_KEY", "bad")
+    row = _probe(finnhub, "Finnhub", "https://finnhub.io/x", opts)
+    assert not row["ok"] and "needs" not in row and "refused the key" in row["error"] and "bad" not in row["error"]
+    monkeypatch.setenv("FINNHUB_API_KEY", "good")
+    assert _probe(finnhub, "Finnhub", "https://finnhub.io/x", opts)["ok"]
+
+
+def test_probe_sends_a_bearer_key_and_reports_plain_errors(monkeypatch):
+    import httpx
+    seen = {}
+
+    def radar(request):
+        seen["auth"] = request.headers.get("authorization")
+        return httpx.Response(200 if seen["auth"] == "Bearer tok" else 400, json={})
+
+    opts = {"key": ("CLOUDFLARE_API_TOKEN", "bearer")}
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
+    assert _probe(radar, "Cloudflare Radar", "https://api.cloudflare.com/x", opts)["needs"] == "CLOUDFLARE_API_TOKEN"
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "tok")
+    assert _probe(radar, "Cloudflare Radar", "https://api.cloudflare.com/x", opts)["ok"]
+    gone = _probe(lambda r: httpx.Response(404, json={}), "Somewhere", "https://example.com/x")
+    assert not gone["ok"] and "status 404" in gone["error"]
+    wall = _probe(lambda r: httpx.Response(403, html="<html>blocked</html>"), "Somewhere", "https://example.com/x")
+    assert not wall["ok"] and "block page" in wall["error"]
+
+
 def test_probe_plain_option_drops_the_browser_user_agent():
     import httpx
     seen = []
