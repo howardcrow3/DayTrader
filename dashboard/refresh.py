@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from . import net
 from .db import Store
 from . import insiders, stories
-from .sources import alpaca, calendar, congress, fred, live, news, polymarket, sec, trending, yahoo
+from .sources import alpaca, calendar, tiingo, congress, fred, live, news, polymarket, sec, trending, yahoo
 
 log = logging.getLogger("dashboard.refresh")
 ET = ZoneInfo("America/New_York")
@@ -68,14 +68,25 @@ class Refresher:
         markets = self.cfg["markets"]
         sectors = self.cfg.get("sectors", {}).get("items", [])
         watch = self.cfg["quotes"].get("watchlist", [])
-        provider = self.cfg["quotes"].get("watchlist_provider", "yahoo")
+        # QUOTES_PROVIDER in .env overrides config.toml (e.g. "tiingo" on a cloud server, where Yahoo refuses requests).
+        provider = os.environ.get("QUOTES_PROVIDER") or self.cfg["quotes"].get("watchlist_provider", "yahoo")
         trend = self.trending_symbols()
 
         yahoo_syms = [m["symbol"] for m in markets] + [s["symbol"] for s in sectors]
         stock_syms = list(dict.fromkeys(watch + trend))
         key, secret = os.environ.get("ALPACA_KEY_ID"), os.environ.get("ALPACA_SECRET_KEY")
+        tiingo_key = os.environ.get("TIINGO_API_KEY")
         use_alpaca = provider == "alpaca" and key and secret
-        if not use_alpaca:
+        use_tiingo = provider == "tiingo" and bool(tiingo_key)
+        if use_tiingo:
+            # Sector ETFs are stocks to Tiingo; only indices/futures/crypto stay on Yahoo (FRED covers indices).
+            stock_syms = list(dict.fromkeys([s["symbol"] for s in sectors] + stock_syms))
+            yahoo_syms = [m["symbol"] for m in markets]
+            cap = int(self.cfg["quotes"].get("tiingo_monthly_symbols", 450))
+            stock_syms, budget = tiingo.within_symbol_budget(
+                self.store.get("tiingo_symbols", {}), stock_syms, watch + [s["symbol"] for s in sectors], cap)
+            self.store.put("tiingo_symbols", budget)
+        elif not use_alpaca:
             yahoo_syms += stock_syms
 
         errors: dict = {}
@@ -84,6 +95,13 @@ class Refresher:
             q, e = await yahoo.fetch_quotes(c, list(dict.fromkeys(yahoo_syms)))
             quotes.update(q)
             errors.update(e)
+            if use_tiingo and stock_syms:
+                try:
+                    q, e = await tiingo.fetch_quotes(c, stock_syms, tiingo_key)
+                    quotes.update(q)
+                    errors.update(e)
+                except Exception as ex:  # noqa: BLE001
+                    errors["tiingo"] = str(ex)[:200]
             if use_alpaca and stock_syms:
                 try:
                     q, e = await alpaca.fetch_quotes(c, stock_syms, key, secret)
@@ -416,6 +434,8 @@ class Refresher:
                 await asyncio.sleep(interval_fn())
 
         def quote_interval():
+            if os.environ.get("QUOTES_INTERVAL"):  # .env override, seconds
+                return max(30, int(os.environ["QUOTES_INTERVAL"]))
             return r.get("quotes_market_hours", 60) if market_session() != "closed" else r.get("quotes_off_hours", 900)
 
         def form4_interval():
