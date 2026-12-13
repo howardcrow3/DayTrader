@@ -39,6 +39,7 @@ export interface Macro {
   label: string; fred: string; unit: string; decimals: number; note: string;
   latest: [string, number] | null; prior: [string, number] | null; year_ago: [string, number] | null;
   series: [string, number][]; stale?: boolean;
+  good?: "up" | "down" | null;   // the direction that is good news; colours the arrow and line
 }
 
 export interface CalEvent { source: string; kind: string; title: string; date: string; time?: string | null; detail?: string; link?: string }

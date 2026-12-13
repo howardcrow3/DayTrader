@@ -465,3 +465,8 @@ a:hover { text-decoration-color: var(--ember); }
 .range52-bar { position: relative; height: 2px; background: var(--hairline); }
 .range52-bar span { position: absolute; top: -4px; width: 2px; height: 10px; background: var(--ember); transform: translateX(-1px); }
 .watch-row { margin: 12px 0 0; }
+
+/* Economy: colour says good or bad news (config "good"), muted so it sits under the ember */
+.msub .arrow.good { color: var(--up); } .msub .arrow.bad { color: var(--down); }
+.mini .line.series.good { stroke: var(--up); opacity: .75; }
+.mini .line.series.bad { stroke: var(--down); opacity: .75; }

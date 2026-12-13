@@ -112,7 +112,8 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         flags = store.get("insider_flags", {})
         watch = [{"symbol": s, "quote": drawn(quotes.get(s)), "insider": flags.get(s)} for s in cfg["quotes"].get("watchlist", [])]
         trend = [{**t, "quote": drawn(quotes.get(t["symbol"])), "insider": flags.get(t["symbol"])} for t in store.get("trending", [])]
-        macro = [{**m, "series": m["series"][-60:] if m.get("series") else []} for m in store.get("macro", [])]
+        good = {m["fred"]: m.get("good") for m in cfg["macro"]}
+        macro = [{**m, "good": good.get(m["fred"]), "series": m["series"][-60:] if m.get("series") else []} for m in store.get("macro", [])]
         # Daily series would show only ~2 months in 60 points: send the last 3 years of daily data instead.
         for m, full in zip(macro, store.get("macro", [])):
             if full.get("series") and len(full["series"]) > 400:

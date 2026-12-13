@@ -188,9 +188,12 @@ video_id = "pykpO5kQJ98"  # fallback when lookup fails; refreshed 2026-12-13
 # Macro panel, from FRED (https://fred.stlouisfed.org/series/<id>).
 # transform: "level" (as published), "yoy" (% change vs 12 observations earlier),
 #            "change" (difference from the prior observation).
+# good: "up" or "down", the direction that is good news for the economy. It colours the arrow and
+#       line green or red; leave it out (as for the Fed funds target) to keep the series neutral.
 [[macro]]
 label = "CPI inflation"
 fred = "CPIAUCSL"
+good = "down"
 transform = "yoy"
 unit = "%"
 note = "Year over year, all items"
@@ -198,6 +201,7 @@ note = "Year over year, all items"
 [[macro]]
 label = "Core CPI"
 fred = "CPILFESL"
+good = "down"
 transform = "yoy"
 unit = "%"
 note = "Year over year, ex food and energy"
@@ -205,6 +209,7 @@ note = "Year over year, ex food and energy"
 [[macro]]
 label = "Core PCE"
 fred = "PCEPILFE"
+good = "down"
 transform = "yoy"
 unit = "%"
 note = "Year over year, the Fed's target gauge"
@@ -212,12 +217,14 @@ note = "Year over year, the Fed's target gauge"
 [[macro]]
 label = "Unemployment rate"
 fred = "UNRATE"
+good = "down"
 transform = "level"
 unit = "%"
 
 [[macro]]
 label = "Payrolls"
 fred = "PAYEMS"
+good = "up"
 transform = "change"
 unit = "k"
 decimals = 0
@@ -226,6 +233,7 @@ note = "Monthly change in nonfarm jobs"
 [[macro]]
 label = "Initial jobless claims"
 fred = "ICSA"
+good = "down"
 transform = "level"
 unit = "k"
 scale = 0.001
@@ -235,6 +243,7 @@ note = "Weekly"
 [[macro]]
 label = "Real GDP growth"
 fred = "A191RL1Q225SBEA"
+good = "up"
 transform = "level"
 unit = "%"
 note = "Quarterly, annualized"
@@ -249,6 +258,7 @@ decimals = 2
 [[macro]]
 label = "10Y minus 2Y"
 fred = "T10Y2Y"
+good = "up"
 transform = "level"
 unit = "pt"
 decimals = 2
@@ -257,6 +267,7 @@ note = "Yield curve; below zero = inverted"
 [[macro]]
 label = "30Y mortgage rate"
 fred = "MORTGAGE30US"
+good = "down"
 transform = "level"
 unit = "%"
 decimals = 2
@@ -264,12 +275,14 @@ decimals = 2
 [[macro]]
 label = "Consumer sentiment"
 fred = "UMCSENT"
+good = "up"
 transform = "level"
 note = "University of Michigan"
 
 [[macro]]
 label = "Retail sales"
 fred = "RSAFS"
+good = "up"
 transform = "yoy"
 unit = "%"
 note = "Year over year"
