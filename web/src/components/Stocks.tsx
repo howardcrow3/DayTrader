@@ -25,14 +25,16 @@ export function Stocks({ trending, watchlist }: { trending: StockItem[]; watchli
               <tr key={r.symbol} onClick={() => open({ kind: "quote", symbol: r.symbol })} tabIndex={0}
                 onKeyDown={(e) => e.key === "Enter" && open({ kind: "quote", symbol: r.symbol })}>
                 <th scope="row">
-                  <div><span className="sym num">{r.symbol}</span>{r.outlets ? <span className="muted small"> {r.outlets} outlets</span> : null}
+                  <div><span className="sym num">{r.symbol}</span>{r.outlets ? <span className="muted small"> {r.outlets} {r.outlets === 1 ? "outlet" : "outlets"}</span> : null}
                     {r.insider && <span className={`tag ${r.insider.kind}`} title={`Score ${r.insider.score}`}
                       onClick={(e) => { e.stopPropagation(); open({ kind: "filing", id: r.insider!.id }); }}>{r.insider.label}</span>}</div>
                   <div className="why">{r.headline ?? q?.name ?? ""}</div>
                 </th>
                 <td className="r num">
-                  <div>{fmtPrice(q?.price)}</div>
-                  <div className={`small ${d}`}>{arrow(d)} {fmtChange(q)}</div>
+                  {q?.price == null ? <><div><span className="redact w6" /></div><div className="small"><span className="redact w4" /></div></> : <>
+                    <div>{fmtPrice(q.price)}</div>
+                    <div className={`small ${d}`}>{arrow(d)} {fmtChange(q)}</div>
+                  </>}
                 </td>
                 <td className="spark-cell"><Sparkline points={q?.points ?? []} base={q?.prev_close} dir={d} /></td>
               </tr>

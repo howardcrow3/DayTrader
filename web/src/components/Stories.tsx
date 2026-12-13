@@ -26,7 +26,7 @@ export function Stories({ stories, topics, query }: { stories: Story[]; topics: 
         <button className={`chip ${topic === null ? "on" : ""}`} onClick={() => setTopic(null)}>All</button>
         {topics.map((t) => <button key={t} className={`chip ${topic === t ? "on" : ""}`} onClick={() => setTopic(t)}>{t}</button>)}
       </div>
-      {shown.length === 0 && <p className="empty">{stories.length ? "No stories match." : "Waiting for the first news refresh."}</p>}
+      {shown.length === 0 && <p className="empty">{stories.length ? "No stories match." : "The wires are quiet. Waiting for the first refresh."}</p>}
       <ol className="stories">
         {shown.map((s) => (
           <li key={s.id}>
@@ -34,10 +34,10 @@ export function Stories({ stories, topics, query }: { stories: Story[]; topics: 
               <span className="story-title">{s.title}</span>
               {s.summary && <span className="story-sum">{s.summary}</span>}
               <span className="story-meta">
-                <span className="accent">{s.outlets.length} {s.outlets.length === 1 ? "source" : "sources"}</span>
+                <span>{s.outlets.length} {s.outlets.length === 1 ? "source" : "sources"}</span>
                 <span>{ago(s.last)}</span>
                 {s.tickers.length > 0 && <span className="num">{s.tickers.slice(0, 4).join(" ")}</span>}
-                {s.tone && TONE[s.tone] && <span className={TONE[s.tone].cls}>{TONE[s.tone].label}</span>}
+                {s.tone && TONE[s.tone] && <span>{TONE[s.tone].label}</span>}
               </span>
             </button>
           </li>

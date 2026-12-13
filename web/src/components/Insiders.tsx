@@ -57,7 +57,7 @@ export function Insiders({ items, status }: { items: InsiderItem[]; status: Reco
                 <div className="why">{who(i)}</div>
               </th>
               <td className="r">
-                <div className={`small ${i.kind === "congress" && i.side === "sell" ? "down" : "up"}`}>{what(i)}</div>
+                <div className={`small num ${i.kind === "congress" && i.side === "sell" ? "down" : ""}`}>{what(i)}</div>
                 <div className="muted small">{i.trade_date ? fmtDate(i.trade_date) : ""}{i.kind === "congress" && i.lag_days != null ? ` · filed ${i.lag_days}d later` : ""}</div>
               </td>
             </tr>
