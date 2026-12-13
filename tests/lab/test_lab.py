@@ -439,6 +439,16 @@ def test_breadth_needs_history_and_reads_back_from_the_store(tmp_path):
     bars["open"] = bars["close"]
     for year, part in bars.groupby(bars["date"].str[:4]):
         store.put_frame(f"bars/alpaca/{year}/p0000.parquet", part)
+    # a later update file: one more day for every symbol, and a corrected last day for one of them
+    extra = close.index[-1] + pd.offsets.BDay(1)
+    upd = pd.DataFrame({"date": [str(extra.date())] * 30 + [str(close.index[-1].date())], "symbol": list(close.columns) + ["S00"],
+                        "close": [50.0] * 30 + [77.0]})
+    upd["open"] = upd["close"]
+    store.put_frame(f"bars/alpaca/{extra.year}/u{extra:%Y%m%d}.parquet", upd)
+    panel = breadth.close_panel(store, None, "2025-01-01", str(extra.date()))
+    assert panel.shape == (401, 30) and panel.index.is_monotonic_increasing and str(panel.dtypes.iloc[0]) == "float32"
+    assert panel.iloc[-1]["S05"] == 50.0 and panel.iloc[-2]["S00"] == 77.0
+    assert abs(panel.iloc[-2]["S05"] - close.iloc[-1]["S05"]) < 1e-3
     out = breadth.write(store, tmp_path, today=close.index[-1].date(), min_price=5.0)
     assert out["universe"] == 30 and store.get_json(breadth.KEY)["as_of"] == out["as_of"]
     assert (tmp_path / breadth.KEY).exists()
