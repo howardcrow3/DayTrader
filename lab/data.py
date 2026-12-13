@@ -194,18 +194,42 @@ def update_insider_events(store: Store, user_agent: str, start_year: int, min_va
 
 
 def load_panel(store: Store, symbols: list[str] | None, start: str, end: str | None = None) -> dict[str, pd.DataFrame]:
-    """Close and open panels (date x symbol). Alpaca first; DoltHub only for symbols Alpaca lacks."""
+    """Close and open panels (date x symbol), float32, built a year at a time to keep memory low.
+
+    Alpaca first; DoltHub only for symbols Alpaca lacks.
+    """
     end = end or dt.date.today().isoformat()
-    bars = read_bars(store, range(int(start[:4]), int(end[:4]) + 1), symbols,
-                     ["date", "symbol", "open", "close"])
     fill = store.get_frame("bars/dolthub/fill.parquet")
+    cols = ["date", "symbol", "open", "close"]
+    years = range(int(start[:4]), int(end[:4]) + 1)
+    have: set[str] = set()
+    pieces: dict[str, list[pd.DataFrame]] = {"close": [], "open": []}
+
+    def add(bars: pd.DataFrame) -> None:
+        bars = bars[(bars["date"] >= start) & (bars["date"] <= end)]
+        if bars.empty:
+            return
+        bars = bars.assign(date=pd.to_datetime(bars["date"]))
+        for f in pieces:
+            pieces[f].append(bars.pivot_table(index="date", columns="symbol", values=f, aggfunc="last",
+                                              observed=True).astype("float32"))
+
+    for year in years:
+        bars = read_bars(store, range(year, year + 1), symbols, cols)
+        have.update(bars["symbol"].unique())
+        add(bars)
+        del bars
     if fill is not None and len(fill):
-        missing = set(fill["symbol"]) - set(bars["symbol"])
+        missing = set(fill["symbol"]) - have
         if symbols is not None:
             missing &= set(symbols)
-        bars = pd.concat([bars, fill.loc[fill["symbol"].isin(missing), ["date", "symbol", "open", "close"]]],
-                         ignore_index=True)
-    bars = bars[(bars["date"] >= start) & (bars["date"] <= end)]
-    bars = bars.assign(date=pd.to_datetime(bars["date"]))
-    return {f: bars.pivot_table(index="date", columns="symbol", values=f, aggfunc="last").astype("float64")
-            .sort_index() for f in ("close", "open")}
+        if missing:
+            add(fill.loc[fill["symbol"].isin(missing), cols])
+    out = {}
+    for f, parts in pieces.items():
+        if not parts:
+            out[f] = pd.DataFrame(dtype="float32")
+            continue
+        panel = pd.concat(parts, axis=0)
+        out[f] = panel.groupby(level=0).last().sort_index()  # a date can appear in an Alpaca and a DoltHub piece
+    return out
