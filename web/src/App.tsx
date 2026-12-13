@@ -110,7 +110,7 @@ export function App() {
   return (
     <DetailContext.Provider value={setDetail}>
       <header className="top">
-        <div className="brand"><span className="logo">◆</span> Daytrader</div>
+        <div className="brand"><span className="logo">◆</span> Blackumber</div>
         {session && <span className={`pill ${session[1]}`}><span className="dot" />{session[0]}</span>}
         <span className="clock num">{now.toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit", second: "2-digit" })} ET</span>
         <form className="search" onSubmit={search} role="search">
