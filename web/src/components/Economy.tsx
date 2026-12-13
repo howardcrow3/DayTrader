@@ -18,7 +18,7 @@ function MiniLine({ series }: { series: [string, number][] }) {
 
 export function Economy({ items }: { items: Macro[] }) {
   const open = useOpenDetail();
-  if (!items.length) return <p className="empty">Loading FRED data…</p>;
+  if (!items.length) return <p className="voice">Nothing from FRED <b>yet.</b></p>;
   return (
     <div className="macro">
       {items.map((m) => {
@@ -26,7 +26,7 @@ export function Economy({ items }: { items: Macro[] }) {
         return (
           <button key={m.fred} className="mcard" onClick={() => open({ kind: "macro", id: m.fred })} title={m.note}>
             <span className="mlabel">{m.label}</span>
-            <span className="mval num">{fmtMacro(m.latest?.[1], m.unit, m.decimals)}</span>
+            <span className="mval num">{m.latest ? fmtMacro(m.latest[1], m.unit, m.decimals) : <span className="redact w6" />}</span>
             <span className="msub">
               {m.latest ? fmtDate(m.latest[0]) : ""}
               {m.prior ? ` · prior ${fmtMacro(m.prior[1], m.unit, m.decimals)}` : ""}

@@ -17,8 +17,13 @@ export function Markets({ items }: { items: MarketItem[] }) {
               {q?.proxy && <span className="badge" title={`No free source quotes this from a server, so this is ${q.proxy}, the fund that tracks it. The move is the fund's; the price is the fund's share price.`}>via {q.proxy}</span>}
               {q?.stale && <span className="badge" title="Last update failed; showing the previous value">stale</span>}
             </span>
-            <span className="tile-price num">{fmtPrice(q?.price, m.unit)}</span>
-            <span className={`tile-chg num ${d}`}>{arrow(d)} {fmtChange(q, m.unit)}</span>
+            {q?.price == null ? <>
+              <span className="tile-price"><span className="redact w8" title="No source for this yet" /></span>
+              <span className="tile-chg"><span className="redact w4" /></span>
+            </> : <>
+              <span className="tile-price num">{fmtPrice(q.price, m.unit)}</span>
+              <span className={`tile-chg num ${d}`}>{arrow(d)} {fmtChange(q, m.unit)}</span>
+            </>}
             <Sparkline points={q?.points ?? []} base={q?.prev_close} dir={d} />
           </button>
         );
