@@ -58,6 +58,12 @@ function QuoteDetail({ symbol, label, unit, overview }: { symbol: string; label?
   const stories = (overview?.stories ?? []).filter((s) => s.tickers.includes(symbol));
   const filings = (overview?.insiders ?? []).filter((i) => i.symbol === symbol);
   const open = useOpenDetail();
+  // The same cached answers the panels use: what else the site knows about this symbol.
+  const intel = useQuery({ queryKey: ["intel"], queryFn: api.intel, staleTime: 60_000 }).data;
+  const signal = useQuery({ queryKey: ["signals"], queryFn: api.signals, staleTime: 120_000 }).data?.signals.find((x) => x.symbol === symbol);
+  const today = new Date().toISOString().slice(0, 10);
+  const earn = (intel?.earnings ?? []).filter((e) => e.symbol === symbol && e.date >= today).sort((x, y) => x.date.localeCompare(y.date))[0];
+  const eightK = (intel?.filings ?? []).filter((f) => f.symbol === symbol).slice(0, 6);
   return (
     <>
       <header className="d-head">
@@ -86,6 +92,23 @@ function QuoteDetail({ symbol, label, unit, overview }: { symbol: string; label?
         <Stat k="Volume" v={compact(q?.volume)} />
         <Stat k="Source" v={<span className="small">{q?.source ?? "–"}{q?.delayed ? " (EOD)" : ""}</span>} />
       </div>
+      {(signal || earn) && (
+        <section className="radar">
+          {signal && <p className={`radar-line ${signal.tone}`}><span className="signal-kind">Signal</span><span>{signal.title.replace(`${symbol}: `, "")}</span></p>}
+          {earn && <p className="radar-line"><span className="signal-kind">Earnings</span><span>Reports {fmtDate(earn.date)}{earn.hour === "bmo" ? ", before the open" : earn.hour === "amc" ? ", after the close" : ""}{earn.eps_est != null ? ` · estimate $${earn.eps_est.toFixed(2)} a share` : ""}</span></p>}
+        </section>
+      )}
+      {eightK.length > 0 && (
+        <section>
+          <h3>Company filings (8-K)</h3>
+          <ul className="d-list">
+            {eightK.map((f) => (
+              <li key={f.id}><a href={f.url} target="_blank" rel="noreferrer">{f.company}: items {f.items.join(", ")}</a>
+                <span className="muted small"> · {ago(new Date(f.filed).getTime() / 1000)}{f.high ? " · flagged" : ""}</span></li>
+            ))}
+          </ul>
+        </section>
+      )}
       {stories.length > 0 && (
         <section>
           <h3>Stories mentioning {symbol}</h3>

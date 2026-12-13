@@ -423,3 +423,8 @@ a:hover { text-decoration-color: var(--ember); }
 .brief-lines dt { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-faint); }
 .brief-lines dd { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-muted); max-width: 110ch; }
 @media (max-width: 640px) { .brief-lines > div { grid-template-columns: 1fr; gap: 1px; } }
+
+/* Stock view: what else the site knows about this symbol. */
+.radar { display: grid; gap: 6px; margin: 14px 0 4px; }
+.radar-line { display: grid; grid-template-columns: 76px 1fr; gap: 12px; align-items: baseline; margin: 0; font-size: 13px; padding: 2px 0 2px 12px; border-left: 2px solid var(--hairline); color: inherit; }
+.radar-line.up { border-left-color: var(--up); } .radar-line.down { border-left-color: var(--down); } .radar-line.warn { border-left-color: var(--ember); }
