@@ -2,6 +2,7 @@ export type Point = [number, number];
 
 export interface Quote {
   symbol: string;
+  proxy?: string;
   name?: string | null;
   price: number | null;
   prev_close: number | null;

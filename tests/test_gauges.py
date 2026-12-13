@@ -144,14 +144,6 @@ def test_parse_earnings_sorts_and_skips_incomplete_rows():
     assert gauges.parse_earnings({}) == []
 
 
-def test_parse_stooq_reads_bars_and_treats_refusals_as_empty():
-    text = "Date,Open,High,Low,Close,Volume\n2026-12-10,1,2,0.5,1.5,10\n2026-12-11,1.5,2,1,1.75,\n"
-    assert gauges.parse_stooq(text) == [("2026-12-10", 1.5), ("2026-12-11", 1.75)]
-    assert gauges.parse_stooq("No data") == [] and gauges.parse_stooq("") == []
-    assert gauges.parse_stooq("<html><body>Verify you are human</body></html>") == []
-    assert gauges.parse_stooq("Date,Open,High,Low,Close,Volume\n2026-12-11,1,2,1,N/D,0\n") == []
-
-
 def test_parse_kalshi_ignores_impossible_prices_and_closed_markets():
     ev = {"event_ticker": "E", "series_ticker": "KXE", "title": "T", "markets": [
         {"status": "finalized", "last_price_dollars": "0.9900", "volume_24h_fp": "500.00"},

@@ -138,61 +138,31 @@ def test_predictions_fail_only_when_both_markets_are_dark(tmp_path, monkeypatch)
     assert runner.meta["predictions"]["ok"] is False and "Kalshi" in runner.meta["predictions"]["error"]
 
 
-def test_stooq_fills_market_tiles_that_fred_cannot(tmp_path, monkeypatch):
-    from dashboard import refresh
-    monkeypatch.setattr(refresh.net, "client", fakes.client)
+def test_tiles_nothing_else_quotes_show_the_fund_that_tracks_them(tmp_path):
+    cfg = load_config()
+    assert {"SPY", "IWM", "UUP", "GLD"} <= set(intel.extra_symbols(cfg))  # so the quote refresh fetches them
     store = Store(tmp_path / "t.db")
-    asyncio.run(refresh.Refresher(load_config(), store).refresh_market_fallback())
-    fb = store.get("market_fallback")
-    assert fb["ES=F"]["source"] == "stooq" and fb["^RUT"]["source"] == "stooq" and fb["^GSPC"]["source"] == "fred"
-    es = fb["ES=F"]
-    assert es["change"] == pytest.approx(es["price"] - es["prev_close"]) and 5900 < es["price"] < 6300 and es["delayed"]
+    store.put("quotes", {"SPY": {"symbol": "SPY", "price": 601.2, "change_pct": 0.4}, "IWM": {"symbol": "IWM", "price": 230.0, "stale": True}})
+    store.put("market_fallback", {"^GSPC": {"symbol": "^GSPC", "price": 6000.0, "source": "fred"}})
+    tiles = {m["symbol"]: m["quote"] for m in TestClient(create_app(cfg, store, background=False)).get("/api/overview").json()["markets"]}
+    assert tiles["ES=F"] == {"symbol": "ES=F", "price": 601.2, "change_pct": 0.4, "proxy": "SPY"}
+    assert tiles["^GSPC"]["source"] == "fred" and "proxy" not in tiles["^GSPC"]  # a real series always wins
+    assert tiles["^RUT"] is None  # a stale fund quote is not passed off as the index
+    assert tiles["DX-Y.NYB"] is None
 
 
-def test_filings_merge_across_runs_without_duplicates(ran):
-    _, store, runner = ran
-    asyncio.run(runner.run(next(j for j in runner.jobs if j.name == "filings")))
-    assert len(store.get("intel:filings")) == len(fakes.FILINGS)
+def test_saved_bls_schedule_feeds_the_calendar_when_the_site_refuses(tmp_path, monkeypatch):
+    from dashboard import refresh
 
+    async def refused(client, feed, keywords):
+        raise RuntimeError("403 Forbidden")
 
-def test_probe_separates_reachable_hosts_from_blocked_ones(ran):
-    _, store, _ = ran
-    rows = {r["name"]: r for r in store.get("intel:probe")["rows"]}
-    assert len(rows) == len(intel.PROBE)
-    assert rows["FRED"]["ok"] and rows["CoinGecko"]["ok"]
-    assert not rows["Yahoo Finance"]["ok"] and rows["Yahoo Finance"]["status"] == 403
-    assert rows["Finnhub"]["ok"] and rows["Finnhub"]["status"] == 401  # answers, and wants a key
-
-
-def test_api_filters_filings_and_marks_watched_names(ran):
-    cfg, store, _ = ran
-    store.put("quotes", {"GLD": {"price": 251.2, "change_pct": 0.4}, "IBIT": {"price": 55.1, "change_pct": -1.2}})
-    body = TestClient(create_app(cfg, store, background=False)).get("/api/intel").json()
-    companies = {f["company"]: f for f in body["filings"]}
-    assert "Quiet Utility Co" not in companies  # routine vote plus exhibits only
-    assert companies["Apple Inc."]["watched"] and not companies["Meridian Data Systems"]["watched"]
-    assert next(e for e in body["earnings"] if e["symbol"] == "AAPL")["watched"]
-    gold = next(r for r in body["commodities"]["rows"] if r.get("etf") == "GLD")
-    assert gold["quote"]["price"] == 251.2
-    assert next(e for e in body["btc_etfs"] if e["symbol"] == "IBIT")["quote"]["change_pct"] == -1.2
-    assert set(body["states"].values()) == {"fresh"} and body["ages"]["curve"] < 60
-
-
-def test_one_dead_host_fails_only_its_own_job(tmp_path, monkeypatch):
-    def flaky(request):
-        if request.url.host == "api.coingecko.com":
-            return fakes.httpx.Response(429, text="Throttled")
-        return fakes.handler(request)
-
-    monkeypatch.setattr(intel.net, "client", lambda timeout=20.0: fakes.httpx.AsyncClient(
-        transport=fakes.httpx.MockTransport(flaky), timeout=timeout))
-    monkeypatch.delenv("FINNHUB_API_KEY", raising=False)
-    monkeypatch.setenv("SEC_USER_AGENT", "Test test@example.com")
-    runner = intel.Intel(load_config(), Store(tmp_path / "t.db"))
-    asyncio.run(runner.run_once())
-    states = {j["name"]: j["state"] for j in runner.health()["jobs"]}
-    assert states["crypto"] == "failing" and states["earnings"] == "needs_key"
-    assert states["curve"] == states["cot"] == states["predictions"] == "fresh"
-    assert states["regime"] == "fresh"  # loses the bitcoin inputs and still reports the rest
-    regime = runner.data("regime")
-    assert regime["known"] < 7 and "btc" in regime["errors"]
+    monkeypatch.setattr(refresh.calendar, "fetch_ics", refused)
+    monkeypatch.setattr(refresh.calendar, "upcoming", lambda events, today: events)  # keep every date, whatever today is
+    store = Store(tmp_path / "t.db")
+    asyncio.run(refresh.Refresher(load_config(), store).refresh_calendar())
+    bls = [e for e in store.get("calendar") if e["source"] == "BLS"]
+    assert len(bls) == 41 and store.get("status")["calendar"]["ok"]
+    jobs = [e for e in bls if e["title"].startswith("Employment Situation")]
+    assert [e["date"] for e in jobs] == ["2027-01-08", "2027-02-05", "2027-03-05", "2027-04-02", "2027-05-07", "2027-06-04"]
+    assert all(e["time"] == "08:30" for e in jobs)

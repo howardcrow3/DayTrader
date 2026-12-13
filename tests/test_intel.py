@@ -233,9 +233,9 @@ def test_every_job_name_is_unique_and_has_sane_limits(tmp_path):
 
 
 def test_probe_list_has_no_duplicate_names_and_uses_known_phases():
-    names = [n for n, _, _ in intel.PROBE]
+    names = [e[0] for e in intel.PROBE]
     assert len(names) == len(set(names))
-    assert {p for _, _, p in intel.PROBE} <= {"now", "markets", "map", "news"}
+    assert {e[2] for e in intel.PROBE} <= {"now", "markets", "map", "news"}
 
 
 def test_system_stats_reports_disk_and_never_raises(tmp_path):
@@ -293,3 +293,67 @@ def test_store_survives_many_threads_at_once(tmp_path):
 
     with ThreadPoolExecutor(16) as pool:
         assert list(pool.map(work, range(16))) == [{"i": 59}] * 16
+
+
+def _probe(handler, name, url, opts=None):
+    import httpx
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+            return await intel.probe_one(c, name, url, "now", opts)
+    return asyncio.run(go())
+
+
+def test_probe_sends_the_sec_user_agent_and_says_so_when_it_is_missing(monkeypatch):
+    import httpx
+    seen = {}
+
+    def sec(request):
+        seen["ua"] = request.headers["user-agent"]
+        return httpx.Response(200 if "Howard" in seen["ua"] else 403, json={})
+
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    row = _probe(sec, "SEC EDGAR", "https://www.sec.gov/x", {"sec": True})
+    assert not row["ok"] and "SEC_USER_AGENT" in row["error"] and "ua" not in seen
+    monkeypatch.setenv("SEC_USER_AGENT", "Howard test@example.com")
+    assert _probe(sec, "SEC EDGAR", "https://www.sec.gov/x", {"sec": True})["ok"]
+
+
+def test_probe_treats_a_gate_page_as_unreachable_even_with_status_200():
+    import httpx
+    gate = lambda r: httpx.Response(200, html="<html>Verify you are human</html>")  # noqa: E731
+    row = _probe(gate, "Stooq", "https://stooq.com/q/d/l/", {"expect": "Date,Open"})
+    assert row["status"] == 200 and not row["ok"] and "instead of data" in row["error"]
+    data = lambda r: httpx.Response(200, text="Date,Open,High,Low,Close,Volume\n")  # noqa: E731
+    assert _probe(data, "Stooq", "https://stooq.com/q/d/l/", {"expect": "Date,Open"})["ok"]
+
+
+def test_probe_plain_option_drops_the_browser_user_agent():
+    import httpx
+    seen = []
+
+    def echo(request):
+        seen.append(request.headers["user-agent"])
+        return httpx.Response(200, text="DGS10")
+    _probe(echo, "FRED", "https://fred.stlouisfed.org/x", {"plain": True, "expect": "DGS10"})
+    assert seen[0].startswith("python-httpx/")
+
+
+def test_yahoo_errors_for_tiles_a_fallback_fills_are_reported_as_covered(tmp_path, monkeypatch):
+    from dashboard import refresh
+    from dashboard.config import load_config
+
+    async def refused(client, symbols):
+        index = [s for s in symbols if s.startswith("^")]  # Yahoo refuses the index symbols and serves the rest
+        return {s: {"symbol": s, "price": 1.0} for s in symbols if s not in index}, {s: "429 Too Many Requests" for s in index}
+
+    monkeypatch.setattr(refresh.yahoo, "fetch_quotes", refused)
+    monkeypatch.delenv("TIINGO_API_KEY", raising=False)
+    monkeypatch.delenv("ALPACA_API_KEY", raising=False)
+    store = Store(tmp_path / "t.db")
+    store.put("market_fallback", {"^GSPC": {"price": 1}, "^VIX": {"price": 1}})
+    r = refresh.Refresher(load_config(), store)
+    asyncio.run(r.refresh_quotes())
+    status = store.get("status")["quotes"]
+    assert status.get("covered") == ["^GSPC", "^VIX"]
+    assert status["ok"] and "^GSPC" not in status["errors"] and "^RUT" in status["errors"]  # nothing fills ^RUT here
