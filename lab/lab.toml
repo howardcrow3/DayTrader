@@ -25,6 +25,16 @@ fill_max_symbols = 20
 tiingo_aliases = { BBBY = "BBBYQ", FRC = "FRCB" }
 dolthub_db = "post-no-preference/stocks"
 
+# First day each failed company was no longer listed. Fills keep 5 trading days
+# past it (the crash a holder actually sold into) and drop the OTC quotes after.
+# Names not listed here are cut by the $1-for-30-days rule.
+[data.delisted_on]
+SIVB = "2023-03-10"
+SBNY = "2023-03-10"
+FRC = "2023-05-01"
+BBBY = "2023-05-03"
+TWTR = "2022-10-28"
+
 [backtest]
 # Decide after the close of day d, trade at the close of d+1, earn from d+1 on.
 execution_lag_days = 1

@@ -4,6 +4,7 @@
   update           last 10 days of bars + new SEC insider quarters
   insiders         SEC Form 4 purchase history since history_start
   fill-delisted    Tiingo (then DoltHub) bars for delisted symbols Alpaca lacks
+  trim-fill        cut stored fills a few days after each delisting
   check-delisted   show which sources have the probe symbols (SIVB, BBBY, ...)
   test FILE        evaluate one strategy file, record nothing
   run              test every strategy file not yet in the ledger, record it (one process each)
@@ -70,6 +71,12 @@ def main(argv: list[str] | None = None) -> int:
         print("insider quarters:", data.update_insider_events(store, s.sec_user_agent, int(s.history_start[:4])))
     elif cmd == "fill-delisted":
         fill()
+    elif cmd == "trim-fill":
+        before = store.get_frame("bars/dolthub/fill.parquet")
+        if before is not None and len(before):
+            after = data.trim_fill(before)
+            store.put_frame("bars/dolthub/fill.parquet", after)
+            print(f"fill rows: {len(before):,} -> {len(after):,}")
     elif cmd == "check-delisted":
         print(data.coverage(store, s.raw["data"]["delisted_probe"]).to_string(index=False))
     elif cmd == "test":
