@@ -9,6 +9,8 @@
   run              test every strategy file not yet in the ledger, record it
   report           print and store the ledger summary
   nightly          backfill if missing, update, fill-delisted, run, report
+  status           what is stored: bars per year, insider quarters, ledger
+  drop-data-errors remove ledger entries recorded only because price data was missing
 """
 from __future__ import annotations
 
@@ -64,6 +66,27 @@ def main(argv: list[str] | None = None) -> int:
             print(e["file"], e["verdict"], [f["gate"] for f in e.get("failed", [])])
     elif cmd == "report":
         print(runner.write_summary(store))
+    elif cmd == "status":
+        for year in data.stored_years(store) or []:
+            keys = data.bar_keys(store, year)
+            sym = data.read_bars(store, range(year, year + 1), None, ["symbol"])["symbol"]
+            print(f"bars {year}: {len(keys)} files, {len(sym):,} rows, {sym.nunique():,} symbols, "
+                  f"done={store.exists(f'bars/alpaca/{year}/_done.json')}")
+        print("no bars stored" if not len(data.stored_years(store)) else "")
+        probe = ["SPY", "AAPL", "XLK", "XLB"] + list(s.raw["data"]["delisted_probe"])
+        print(data.coverage(store, probe).to_string(index=False))
+        q = store.keys("events/insider_buys/")
+        ev = data.load_insider_events(store)
+        print(f"insider quarters: {len(q)} files, {len(ev):,} purchases, {ev['symbol'].nunique():,} symbols, "
+              f"latest filed {ev['filed'].max() if len(ev) else None}")
+        print(f"ledger: {len(ledger.load(store))} entries")
+    elif cmd == "drop-data-errors":
+        entries = ledger.load(store)
+        keep = [e for e in entries if not any(f.get("gate") == "runs" and "no price data loaded" in f.get("why", "")
+                                             for f in e.get("failed", []))]
+        store.put_json(ledger.KEY, keep)
+        print(f"removed {len(entries) - len(keep)} entries; {len(keep)} remain")
+        runner.write_summary(store)
     elif cmd == "nightly":
         client = alpaca()
         data.backfill(store, client, s.history_start)  # no-op once history is stored

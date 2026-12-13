@@ -147,9 +147,14 @@ def fill_from_dolthub(store: Store, symbols: list[str], db: str, start: str = "2
         fill = pd.DataFrame(columns=alpaca_bars.COLUMNS)
     tried = store.get_json("bars/dolthub/empty.json") or []  # DoltHub has no rows for these
     todo = [s for s in symbols if s not in have and s not in set(fill["symbol"]) and s not in tried]
+    failures = 0
     for sym in todo[:max_symbols]:
         df = dolthub.bars(sym, db, start)
         if df is None:
+            failures += 1
+            if failures >= 2 and fill.empty:  # DoltHub is not answering at all: don't spend the night on it
+                log.warning("dolthub: giving up for this run after %d failed symbols", failures)
+                break
             continue
         log.info("dolthub %s: %d rows", sym, len(df))
         if len(df):

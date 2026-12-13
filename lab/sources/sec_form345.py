@@ -15,7 +15,13 @@ import zipfile
 import httpx
 import pandas as pd
 
-URL = "https://www.sec.gov/files/structureddata/data/form-345-data-sets/{y}q{q}_form345.zip"
+# The SEC moved the files between paths over time (2026q2 on is under
+# datastandardsinnovation); try each, newest location first.
+URLS = [
+    "https://www.sec.gov/files/datastandardsinnovation/data/insider-transactions-data-sets/{y}q{q}_form345.zip",
+    "https://www.sec.gov/files/structureddata/data/insider-transactions-data-sets/{y}q{q}_form345.zip",
+    "https://www.sec.gov/files/structureddata/data/form-345-data-sets/{y}q{q}_form345.zip",
+]
 TOP_ROLE = r"(?i)\b(?:ceo|chief executive|cfo|chief financial|president|chair)"
 
 
@@ -75,9 +81,14 @@ def quarters(start_year: int, through: pd.Timestamp) -> list[tuple[int, int]]:
 
 
 def download(year: int, q: int, user_agent: str, http: httpx.Client | None = None) -> bytes | None:
-    http = http or httpx.Client(timeout=300, headers={"User-Agent": user_agent})
-    r = http.get(URL.format(y=year, q=q))
-    if r.status_code == 404:
-        return None
-    r.raise_for_status()
-    return r.content
+    """The quarter's zip, or None when no location has it yet."""
+    http = http or httpx.Client(timeout=300, headers={"User-Agent": user_agent}, follow_redirects=True)
+    for url in URLS:
+        r = http.get(url.format(y=year, q=q))
+        if r.status_code == 404:
+            continue
+        r.raise_for_status()
+        if not r.content.startswith(b"PK"):  # an HTML page, not a zip
+            continue
+        return r.content
+    return None

@@ -12,6 +12,10 @@ STRATEGY_DIR = Path(__file__).resolve().parent / "strategies"
 EVENT_LOADERS = {"insider_buys": data.load_insider_events}
 
 
+class DataMissing(RuntimeError):
+    """The lab's data is not ready: not the strategy's fault, so nothing is recorded."""
+
+
 def strategy_files(folder: Path = STRATEGY_DIR) -> list[Path]:
     return sorted(p for p in folder.glob("H-*.py"))
 
@@ -21,7 +25,8 @@ def build_context(mod, store: Store, start: str) -> engine.Context:
     symbols = mod.universe(events) if hasattr(mod, "universe") else None
     panel = data.load_panel(store, symbols, start)
     if panel["close"].empty:
-        raise RuntimeError("no price data loaded: run `python -m lab backfill` first")
+        raise DataMissing(f"no price data loaded for {len(symbols) if symbols is not None else 'all'} symbols "
+                          f"(stored years: {list(data.stored_years(store))}); run `python -m lab status`")
     return engine.Context(panel["close"], panel["open"], events)
 
 
@@ -54,6 +59,9 @@ def run_new(store: Store, settings, folder: Path = STRATEGY_DIR) -> list[dict]:
             continue
         try:
             entry = test_file(path, store, settings, entries)
+        except DataMissing as e:
+            log.error("strategy %s not tested, data missing: %s", path.name, e)
+            continue
         except Exception as e:  # a broken file is a failed trial, not a crash of the night
             log.exception("strategy %s failed", path.name)
             entry = {"file": path.name, "hash": h, "name": path.stem, "card": path.stem.split("_")[0],
