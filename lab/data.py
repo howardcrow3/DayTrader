@@ -133,22 +133,34 @@ def alpaca_symbols(store: Store) -> set[str]:
     return set(read_bars(store, stored_years(store), None, ["symbol"])["symbol"].unique())
 
 
-def fill_from_dolthub(store: Store, symbols: list[str], db: str) -> pd.DataFrame:
-    """Adds DoltHub bars for the given symbols when Alpaca has none."""
+def fill_from_dolthub(store: Store, symbols: list[str], db: str, start: str = "2016-01-01",
+                      max_symbols: int = 25) -> pd.DataFrame:
+    """Adds DoltHub bars for symbols Alpaca has none for.
+
+    At most max_symbols a night (each takes ~40 small queries); the rest wait for
+    the next run. Progress is saved after every symbol, and a symbol DoltHub
+    keeps failing on is skipped this run and tried again the next.
+    """
     have = alpaca_symbols(store)
     fill = store.get_frame("bars/dolthub/fill.parquet")
-    filled = set(fill["symbol"].unique()) if fill is not None else set()
-    frames = [fill] if fill is not None else []
-    for sym in symbols:
-        if sym in have or sym in filled:
+    if fill is None:
+        fill = pd.DataFrame(columns=alpaca_bars.COLUMNS)
+    tried = store.get_json("bars/dolthub/empty.json") or []  # DoltHub has no rows for these
+    todo = [s for s in symbols if s not in have and s not in set(fill["symbol"]) and s not in tried]
+    for sym in todo[:max_symbols]:
+        df = dolthub.bars(sym, db, start)
+        if df is None:
             continue
-        df = dolthub.bars(sym, db)
         log.info("dolthub %s: %d rows", sym, len(df))
         if len(df):
-            frames.append(df)
-    out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=alpaca_bars.COLUMNS)
-    store.put_frame("bars/dolthub/fill.parquet", out)
-    return out
+            fill = pd.concat([fill, df], ignore_index=True)
+            store.put_frame("bars/dolthub/fill.parquet", fill)
+        else:
+            tried.append(sym)
+            store.put_json("bars/dolthub/empty.json", tried)
+    if len(todo) > max_symbols:
+        log.info("dolthub: %d symbols left for later runs", len(todo) - max_symbols)
+    return fill
 
 
 def coverage(store: Store, symbols: list[str]) -> pd.DataFrame:

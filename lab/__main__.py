@@ -42,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
         assets = store.get_frame("universe/assets.parquet")
         inactive = set(assets.loc[assets["status"] == "inactive", "symbol"]) if assets is not None else set()
         wanted = set(s.raw["data"]["delisted_probe"]) | (set(ev["symbol"]) & inactive)
-        data.fill_from_dolthub(store, sorted(wanted), s.raw["data"]["dolthub_db"])
+        data.fill_from_dolthub(store, sorted(wanted), s.raw["data"]["dolthub_db"], s.history_start)
 
     if cmd == "backfill":
         print("years written:", data.backfill(store, alpaca(), s.history_start))
@@ -69,7 +69,10 @@ def main(argv: list[str] | None = None) -> int:
         data.backfill(store, client, s.history_start)  # no-op once history is stored
         data.update_recent(store, client)
         data.update_insider_events(store, s.sec_user_agent, int(s.history_start[:4]))
-        fill()
+        try:
+            fill()  # a DoltHub outage must not stop the backtests
+        except Exception:
+            logging.getLogger("lab").exception("DoltHub fill failed; continuing without it")
         runner.run_new(store, s)
         runner.write_summary(store)
         print(f"ledger: {len(ledger.load(store))} entries")

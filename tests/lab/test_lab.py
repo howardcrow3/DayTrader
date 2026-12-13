@@ -110,9 +110,16 @@ def test_alpaca_parsers():
 
 
 def test_dolthub_query_and_parse():
-    assert "act_symbol = 'BRK.B'" in dolthub.query_for("BRK-B", 0)
+    q = dolthub.query_for("BRK-B", "2023-01-01", "2023-04-01")
+    assert "act_symbol = 'BRK.B'" in q and "`date` >= '2023-01-01'" in q and "ORDER BY" not in q
     with pytest.raises(ValueError):
-        dolthub.query_for("X'; DROP", 0)
+        dolthub.query_for("X'; DROP", "2023-01-01", "2023-04-01")
+    with pytest.raises(ValueError):
+        dolthub.query_for("SIVB", "2023-01-01' OR 1=1 --", "2023-04-01")
+    import datetime as dt
+    assert dolthub.quarters("2016-02-15", dt.date(2016, 12, 1)) == [
+        ("2016-01-01", "2016-04-01"), ("2016-04-01", "2016-07-01"), ("2016-07-01", "2016-10-01"),
+        ("2016-10-01", "2017-01-01")]
     df = dolthub.parse_rows({"query_execution_status": "Success", "rows": [
         {"date": "2023-03-09", "act_symbol": "SIVB", "open": "1", "high": "2", "low": "1", "close": "1.5",
          "volume": "100"}]})
@@ -295,3 +302,24 @@ def test_backfill_writes_parts_for_listed_symbols_and_resumes(tmp_path, monkeypa
     assert calls == []
     bars = data.read_bars(store, range(2016, 2018), ["AAA", "CCC"])
     assert sorted(bars["symbol"].unique()) == ["AAA", "CCC"]
+
+
+def test_dolthub_timeouts_skip_the_symbol_without_failing(tmp_path):
+    import datetime as dt
+    import httpx
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        q = request.url.params["q"]
+        if "BBBY" in q:
+            return httpx.Response(200, json={"query_execution_status": "Error",
+                                             "query_execution_message": "query error: context deadline exceeded"})
+        return httpx.Response(200, json={"query_execution_status": "Success", "rows": [
+            {"date": q.split("'")[1], "act_symbol": "SIVB", "open": 1, "high": 1, "low": 1, "close": 1,
+             "volume": 1}]})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    assert dolthub.bars("BBBY", http=http, today=dt.date(2016, 5, 1), wait=0) is None
+    got = dolthub.bars("SIVB", http=http, today=dt.date(2016, 5, 1), wait=0)
+    assert list(got["date"]) == ["2016-01-01", "2016-04-01"]
