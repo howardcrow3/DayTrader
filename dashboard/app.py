@@ -67,7 +67,8 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         via = quotes.get(market["proxy"]) if market and market.get("proxy") else None
         if via and not via.get("stale"):
             return {**via, "symbol": symbol, "proxy": market["proxy"]}
-        return q
+        # Last resort: the old value of the real thing, else the fund's old value. Either way it is marked stale.
+        return q or ({**via, "symbol": symbol, "proxy": market["proxy"]} if via else None)
 
     @app.get("/api/overview")
     def overview():
