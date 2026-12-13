@@ -55,6 +55,7 @@ summarized again when new articles join it.
   Modeling Prep, which turns the official House Clerk PDFs and Senate eFD pages
   into rows with the filing link. Needs `FMP_API_KEY`; about 24 calls a day.
   Members have up to 45 days to report, so these are disclosures, not live trades.
+  Only trades reported above $50K are shown (`congress_min_amount`).
 - **Score (0-100).** Size, who bought (CEO/CFO beats a director), several
   insiders or members buying the same stock, a member whose committee oversees
   the company's sector, insiders and Congress buying the same name, and whether

@@ -38,6 +38,11 @@ def market_session(now: dt.datetime | None = None) -> str:
     return "closed"
 
 
+def congress_over(trades: list[dict], minimum: float) -> list[dict]:
+    """Trades whose reported range starts above `minimum` ($50,001 - $100,000 counts as over $50K)."""
+    return [t for t in trades if (t.get("amount_low") or 0) > minimum]
+
+
 class Refresher:
     def __init__(self, cfg: dict, store: Store):
         self.cfg = cfg
@@ -250,7 +255,7 @@ class Refresher:
         buys = insiders.score_insiders(self.store.get("form4_buys", []), news_t, icfg.get("cluster_days", 14))
         strong_buys = {b["symbol"] for b in buys if b["score"] >= icfg.get("min_score", 50)}
         trades = insiders.score_congress(
-            self.store.get("congress_trades", []), self.store.get("committees", {}), self.store.get("sectors", {}),
+            congress_over(self.store.get("congress_trades", []), icfg.get("congress_min_amount", 50_000)), self.store.get("committees", {}), self.store.get("sectors", {}),
             icfg.get("committee_sectors", {}), strong_buys, news_t, icfg.get("congress_cluster_days", 30))
         items = insiders.feed(buys, trades + self.store.get("whale_alerts", []), icfg.get("min_score", 50), icfg.get("max_items", 80))
         self.store.put("insiders", items)

@@ -199,3 +199,9 @@ def test_polymarket_convergence():
     assert {w["wallet"] for w in a["wallets"]} == {"0xaaa", "0xbbb", "0xccc"}
     assert a["value"] == 15000 and a["url"] == "https://polymarket.com/event/fed-decision-january"
     assert a["score"] >= 70 and a["outcome"] == "Yes"
+
+
+def test_congress_minimum_amount():
+    from dashboard.refresh import congress_over
+    rows = [{"amount_low": 50_001}, {"amount_low": 15_001}, {"amount_low": 1_001}, {"amount_low": None}, {"amount_low": 1_000_001}]
+    assert [r["amount_low"] for r in congress_over(rows, 50_000)] == [50_001, 1_000_001]
