@@ -21,7 +21,7 @@ ET = ZoneInfo("America/New_York")
 ROOT = Path(__file__).resolve().parent.parent
 
 MACRO_START = "2000-01-01"
-TICKER_NEWS = "Yahoo Finance (by ticker)"  # per-stock headlines; not counted as mentions
+TICKER_NEWS = stories.TICKER_NEWS  # per-stock headlines; not counted as mentions
 MARKET_FRED_START_DAYS = 400
 
 

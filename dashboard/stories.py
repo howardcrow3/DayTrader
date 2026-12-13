@@ -165,13 +165,28 @@ def score(story: dict, now: float, boost_tickers: set[str], half_life_h: float =
     return s
 
 
+TICKER_NEWS = "Yahoo Finance (by ticker)"  # per-stock headline feed; every item is stamped with that stock's ticker
+
+
 def story_tickers(story: dict, limit: int = 6) -> list[str]:
-    counts = Counter()
+    """Tickers a story is about, most mentioned first.
+
+    A headline from a stock's own feed carries that stock's ticker whether or not it is about the stock
+    (the feed mixes in general news). Seen live: one such headline pinned AVGO on a story about a 401(k)
+    provider. So a ticker that only the per-stock feed vouches for counts only when at least half the
+    story's articles carry it.
+    """
+    counts, weak = Counter(), Counter()
     for a in story["articles"]:
-        counts.update(a.get("tickers", []))
+        (weak if a.get("source") == TICKER_NEWS else counts).update(a.get("tickers", []))
     for e, n in story["entities"].items():
-        if e.startswith("$"):
-            counts[e[1:]] += n
+        # every article's tickers are also entities, so only what is left after the feed's own stamps counts here
+        if e.startswith("$") and n > weak[e[1:]]:
+            counts[e[1:]] += n - weak[e[1:]]
+    need = len(story["articles"]) / 2
+    for t, n in weak.items():
+        if t in counts or n >= need:
+            counts[t] += n
     return [t for t, _ in counts.most_common(limit)]
 
 

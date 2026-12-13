@@ -21,6 +21,7 @@ import time
 from collections import Counter
 
 from . import geo
+from .stories import TICKER_NEWS
 
 log = logging.getLogger("dashboard.signals")
 DAY = 86400
@@ -47,10 +48,11 @@ def converge(stories: list[dict], filings: list[dict], flags: dict, earnings: li
         seen.setdefault(sym, {}).setdefault(stream, words)
 
     for card in stories:
-        if now - card.get("last", 0) > DAY or len(card.get("outlets", [])) < 2:
+        outlets = [o for o in card.get("outlets", []) if o != TICKER_NEWS]   # the per-stock feed is not an outlet
+        if now - card.get("last", 0) > DAY or len(outlets) < 2:
             continue
         for sym in card.get("tickers", []):
-            add(sym, "news", f"{len(card['outlets'])} outlets on one story")
+            add(sym, "news", f"{len(outlets)} outlets on one story")
             story_of.setdefault(sym, card)
     for f in filings:
         if not f.get("symbol"):
