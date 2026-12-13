@@ -1,0 +1,125 @@
+<!doctype html>
+<!--
+  The page people see before they sign in. On the hosted site oauth2-proxy shows it in place of its own
+  sign-in page (custom_templates_dir, see the blackumber repo), so it is a Go template: {{.ProxyPrefix}}
+  and {{.Redirect}} are filled in there. Run locally, /welcome serves it with those filled in by app.py.
+  Keep it one self-contained file: nothing behind the login can be loaded from here.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blackumber · markets and news desk</title>
+<meta name="description" content="A private desk for market news and data: live quotes, sectors, stocks in the news, one summary per story, the economy, insider and congress trades.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1l7 7-7 7-7-7z' fill='%23f5b041'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0b0e13; --surface: #121721; --surface-2: #1a2130; --border: #1f2633;
+    --text: #e6e9ef; --text-2: #8a93a3; --accent: #f5b041; --up: #3ddc84; --down: #ff6b6b; --series: #6ea8fe;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: var(--series); text-decoration: none; } a:hover { text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .num { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+
+  .top { display: flex; align-items: center; gap: 14px; padding: 10px 20px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .brand { font-weight: 700; letter-spacing: .02em; } .logo { color: var(--accent); }
+  .top form { margin-left: auto; }
+  .ghost { border: 1px solid var(--border); border-radius: 6px; padding: 5px 12px; color: var(--text-2); background: none; font: inherit; font-size: 13px; cursor: pointer; }
+  .ghost:hover { color: var(--text); border-color: var(--text-2); }
+
+  main { max-width: 1040px; margin: 0 auto; padding: 56px 20px 40px; }
+  .hero { display: grid; grid-template-columns: 1.1fr .9fr; gap: 40px; align-items: center; }
+  .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  h1 { font-size: 38px; line-height: 1.15; margin: 0 0 16px; letter-spacing: -.01em; }
+  .lede { color: var(--text-2); font-size: 17px; margin: 0 0 28px; max-width: 34em; }
+
+  .google { display: inline-flex; align-items: center; gap: 12px; background: #fff; color: #1f1f1f; border: 0; border-radius: 6px;
+            padding: 11px 20px 11px 14px; font: 500 15px/1 Inter, system-ui, sans-serif; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+  .google:hover { background: #f2f2f2; }
+  .google svg { width: 20px; height: 20px; flex: none; }
+  .note { color: var(--text-2); font-size: 13px; margin: 14px 0 0; }
+
+  /* A small, static picture of the desk: illustrative numbers, not live data. */
+  .preview { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .preview-head { padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); display: flex; justify-content: space-between; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; }
+  .tile { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+  .tile-label { font-size: 12px; color: var(--text-2); } .tile-price { font-size: 16px; font-weight: 600; } .tile-chg { font-size: 12px; }
+  .tile svg { display: block; width: 100%; height: 22px; margin-top: 4px; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .story { margin: 0 12px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+  .story b { display: block; font-size: 14px; } .story span { color: var(--text-2); font-size: 12px; }
+
+  h2 { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); margin: 64px 0 14px; }
+  .features { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .features li { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+  .features b { display: block; margin-bottom: 4px; } .features b::before { content: "◆ "; color: var(--accent); font-size: 11px; vertical-align: 2px; }
+  .features span { color: var(--text-2); font-size: 14px; }
+
+  footer { max-width: 1040px; margin: 0 auto; padding: 24px 20px 40px; color: var(--text-2); font-size: 12px; border-top: 1px solid var(--border); }
+
+  @media (max-width: 760px) {
+    main { padding-top: 32px; }
+    .hero { grid-template-columns: 1fr; gap: 28px; }
+    h1 { font-size: 30px; }
+    .top .ghost { display: none; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">◆</span> Blackumber</div>
+  <form method="GET" action="{{.ProxyPrefix}}/start">
+    <input type="hidden" name="rd" value="{{.Redirect}}">
+    <button class="ghost" type="submit">Sign in</button>
+  </form>
+</header>
+
+<main>
+  <section class="hero">
+    <div>
+      <p class="eyebrow">Markets and news desk</p>
+      <h1>The day's markets and the news behind them, on one screen.</h1>
+      <p class="lede">Blackumber is a private dashboard that gathers quotes, economic data and financial news from dozens of
+        sources, groups the coverage into stories, and flags what insiders, members of Congress and big traders are buying.</p>
+      <form method="GET" action="{{.ProxyPrefix}}/start">
+        <input type="hidden" name="rd" value="{{.Redirect}}">
+        <button class="google" type="submit">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+          Sign in with Google
+        </button>
+      </form>
+      <p class="note">Access is by invitation. Sign in with the Google account that was added for you.</p>
+    </div>
+
+    <div class="preview" aria-label="Example of the dashboard">
+      <div class="preview-head"><span>Markets</span><span class="num">example</span></div>
+      <div class="tiles">
+        <div class="tile"><div class="tile-label">S&amp;P 500</div><div class="tile-price num">6,412.8</div><div class="tile-chg num up">+0.62%</div>
+          <svg viewBox="0 0 60 20" preserveAspectRatio="none"><polyline fill="none" stroke="#3ddc84" stroke-width="1.5" points="0,15 8,13 16,14 24,10 32,11 40,7 48,8 60,4"/></svg></div>
+        <div class="tile"><div class="tile-label">Nasdaq</div><div class="tile-price num">21,088</div><div class="tile-chg num up">+0.94%</div>
+          <svg viewBox="0 0 60 20" preserveAspectRatio="none"><polyline fill="none" stroke="#3ddc84" stroke-width="1.5" points="0,16 8,15 16,12 24,13 32,9 40,10 48,6 60,3"/></svg></div>
+        <div class="tile"><div class="tile-label">10Y yield</div><div class="tile-price num">4.18%</div><div class="tile-chg num down">−0.04</div>
+          <svg viewBox="0 0 60 20" preserveAspectRatio="none"><polyline fill="none" stroke="#ff6b6b" stroke-width="1.5" points="0,5 8,6 16,5 24,9 32,8 40,11 48,12 60,14"/></svg></div>
+      </div>
+      <div class="story"><b>Chipmakers rally as cloud spending forecasts rise</b><span>9 sources · one summary · 12 min ago</span></div>
+    </div>
+  </section>
+
+  <h2>What's inside</h2>
+  <ul class="features">
+    <li><b>Markets and sectors</b><span>Major indices, rates, commodities and crypto, plus a heat map of sector moves through the day.</span></li>
+    <li><b>Stocks in the news</b><span>A rotating list of the tickers the news is talking about, with why each one is moving.</span></li>
+    <li><b>Top stories</b><span>Articles from many feeds grouped into one story each, with a short summary and links to every source.</span></li>
+    <li><b>Smart money</b><span>Large insider buys from SEC Form 4 filings, House and Senate trades, and what top prediction-market traders are betting on.</span></li>
+    <li><b>Economy and calendar</b><span>Inflation, jobs, rates and other FRED indicators, and the week's releases and Fed meetings.</span></li>
+    <li><b>Live TV and drill-downs</b><span>Business news streams in a corner, and a chart and detail view behind every tile, row and story.</span></li>
+  </ul>
+</main>
+
+<footer>Blackumber is a personal research tool. Nothing here is investment advice, and data can be delayed or incomplete.</footer>
+</body>
+</html>
