@@ -320,20 +320,25 @@ class Refresher:
         errors = {}
         async with net.client(timeout=60) as c:
             if eq_key:  # Equibles' free plan covers congress trades; FMP's free plan does not
-                try:
-                    rows = await congress.fetch_equibles(c, eq_key, self.cfg["quotes"].get("watchlist", []),
-                                                         max_tickers=icfg.get("equibles_tickers", 20))
-                    if time.time() - (self.store.updated_at("legislators") or 0) > 86400 or not self.store.get("legislators"):
-                        try:
-                            self.store.put("legislators", await congress.fetch_legislators(c))
-                        except Exception as e:  # noqa: BLE001
-                            errors["legislators"] = str(e)[:200]
-                    index = self.store.get("legislators", {})
-                    for t in congress.parse_equibles(rows):
-                        t["bioguide"] = congress.match_bioguide(t["who"], index)  # for committee matching
-                        trades.setdefault(t["id"], t)
-                except Exception as e:  # noqa: BLE001
-                    errors["House"] = errors["Senate"] = f"Equibles: {str(e)[:180]}"
+                # 100 calls a day and ~22 a run: a restart within 6 hours reuses the last fetch.
+                if time.time() - (self.store.updated_at("equibles_fetched") or 0) > 6 * 3600:
+                    try:
+                        rows = await congress.fetch_equibles(c, eq_key, self.cfg["quotes"].get("watchlist", []),
+                                                             max_tickers=icfg.get("equibles_tickers", 20))
+                        self.store.put("equibles_fetched", time.time())
+                        for t in congress.parse_equibles(rows):
+                            trades.setdefault(t["id"], t)
+                    except Exception as e:  # noqa: BLE001
+                        errors["House"] = errors["Senate"] = f"Equibles: {str(e)[:180]}"
+                if time.time() - (self.store.updated_at("legislators") or 0) > 86400 or not self.store.get("legislators"):
+                    try:
+                        self.store.put("legislators", await congress.fetch_legislators(c))
+                    except Exception as e:  # noqa: BLE001
+                        errors["legislators"] = str(e)[:200]
+                index = self.store.get("legislators", {})
+                for t in trades.values():  # Equibles gives names; committees are keyed by bioguide id
+                    if not t.get("bioguide"):
+                        t["bioguide"] = congress.match_bioguide(t["who"], index)
             else:
                 for endpoint, chamber in (("house-latest", "House"), ("senate-latest", "Senate")):
                     try:
