@@ -255,7 +255,12 @@ class Refresher:
 
         self.store.prune_news(ncfg.get("keep_days", 7), ncfg.get("max_items", 300))
         self.rebuild_insiders()
-        if errors and len(errors) >= len(ncfg.get("feeds", [])):
+        # Only the news feeds themselves decide this. Errors from the trending list and the per-stock
+        # headline feeds (Yahoo, which refuses cloud servers) used to be counted too, so seven of those
+        # marked news as failing while every real feed had answered.
+        feed_names = [f["name"] for f in ncfg.get("feeds", [])]
+        down = [n for n in feed_names if n in errors]
+        if feed_names and len(down) == len(feed_names):
             self._fail("news", f"all feeds failed: {errors}")
         else:
             self._ok("news", added=added, errors=errors)
