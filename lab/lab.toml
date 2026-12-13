@@ -17,6 +17,10 @@ delisted_probe = ["SIVB", "BBBY", "FRC", "SBNY", "TWTR"]
 # DoltHub database used to fill symbols Alpaca has no bars for.
 # Tiingo free plan: 500 distinct tickers a month, shared with the dashboard
 tiingo_monthly_budget = 200
+# The dashboard uses about 12 calls/hour of the key's 50/hour and 1,000/day
+tiingo_per_hour = 20
+tiingo_per_day = 300
+fill_max_symbols = 20
 dolthub_db = "post-no-preference/stocks"
 
 [backtest]
