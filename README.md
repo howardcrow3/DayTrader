@@ -142,3 +142,9 @@ States is left out because most market headlines are about it.
   heavy use gets temporary blocks. Alpaca's free plan is an official backup for
   stocks and ETFs (`watchlist_provider = "alpaca"` plus keys in `.env`).
 - The repo is public: keys belong in `.env`, which is git-ignored.
+- `docs/sources_catalog.toml` lists free news and data sources (URL, coverage,
+  key, limits, format, whether it answers from AWS, and whether it is worth
+  adding). `docs/news-sources.md` is generated from it with
+  `python -m scripts.catalog_markdown`. On the server,
+  `python -m scripts.probe_sources --update` fetches every keyless source and
+  records which ones answer.
