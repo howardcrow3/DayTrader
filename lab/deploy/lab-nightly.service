@@ -1,0 +1,24 @@
+[Unit]
+Description=Research lab: update data, backtest new strategies, write the ledger
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=daytrader
+Group=daytrader
+WorkingDirectory=/opt/lab
+EnvironmentFile=/opt/lab/branch.env
+ExecStartPre=/usr/bin/git -C /opt/lab fetch -q origin ${LAB_BRANCH}
+ExecStartPre=/usr/bin/git -C /opt/lab checkout -q -B ${LAB_BRANCH} FETCH_HEAD
+ExecStartPre=/opt/lab/.venv/bin/pip install -q -r /opt/lab/lab/requirements.txt
+ExecStart=/opt/lab/.venv/bin/python -m lab nightly
+TimeoutStartSec=4h
+Nice=10
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/lab

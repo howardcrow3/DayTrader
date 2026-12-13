@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Install or update the lab on the blackumber server (Ubuntu). Run as root:
+#   sudo LAB_S3_BUCKET=<bucket from aws-setup.sh> bash install-lab.sh
+# Safe to run again. The dashboard at /opt/daytrader is not touched.
+#
+# What it sets up:
+#   /opt/lab            a checkout of the DayTrader repo on $LAB_BRANCH
+#   /opt/lab/.env       Alpaca + SEC settings copied from /opt/daytrader/.env, plus the bucket
+#   lab-nightly.timer   Tue-Sat 10:15 UTC: pull the branch, then `python -m lab nightly`
+#                       (first run downloads ~10 years of history; later runs take minutes)
+set -euo pipefail
+
+REPO="${LAB_REPO:-https://github.com/howardcrow3/DayTrader.git}"
+BRANCH="${LAB_BRANCH:-lab/proposals}"
+BUCKET="${LAB_S3_BUCKET:-}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+apt-get install -y -q git python3-venv >/dev/null
+id daytrader >/dev/null 2>&1 || useradd --system --home /opt/daytrader --shell /usr/sbin/nologin daytrader
+
+if [ -d /opt/lab/.git ]; then
+  git -C /opt/lab fetch -q origin "$BRANCH"
+  git -C /opt/lab checkout -q -B "$BRANCH" FETCH_HEAD
+else
+  git clone -q --branch "$BRANCH" "$REPO" /opt/lab
+fi
+mkdir -p /opt/lab/data
+python3 -m venv /opt/lab/.venv
+/opt/lab/.venv/bin/pip install -q --upgrade pip
+/opt/lab/.venv/bin/pip install -q -r /opt/lab/lab/requirements.txt
+
+if [ ! -f /opt/lab/.env ]; then
+  touch /opt/lab/.env
+  if [ -f /opt/daytrader/.env ]; then
+    grep -E '^(ALPACA_KEY_ID|ALPACA_SECRET_KEY|SEC_USER_AGENT)=' /opt/daytrader/.env >> /opt/lab/.env || true
+  fi
+fi
+if [ -n "$BUCKET" ]; then
+  sed -i '/^LAB_S3_BUCKET=/d' /opt/lab/.env
+  echo "LAB_S3_BUCKET=$BUCKET" >> /opt/lab/.env
+fi
+echo "LAB_BRANCH=$BRANCH" > /opt/lab/branch.env
+chown -R daytrader:daytrader /opt/lab
+chmod 600 /opt/lab/.env
+
+for v in ALPACA_KEY_ID ALPACA_SECRET_KEY SEC_USER_AGENT LAB_S3_BUCKET; do
+  grep -q "^$v=." /opt/lab/.env || echo "WARNING: $v is not set in /opt/lab/.env"
+done
+
+install -m 644 "$HERE/lab-nightly.service" /etc/systemd/system/lab-nightly.service
+install -m 644 "$HERE/lab-nightly.timer" /etc/systemd/system/lab-nightly.timer
+systemctl daemon-reload
+systemctl enable --now lab-nightly.timer
+echo "Installed. Start the first run now with: sudo systemctl start --no-block lab-nightly.service"
+echo "Follow it with: journalctl -u lab-nightly -f"

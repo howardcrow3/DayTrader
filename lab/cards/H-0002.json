@@ -1,0 +1,10 @@
+{"id": "H-0002", "proposed": "2026-12-13", "title": "Sector ETF time-series momentum",
+ "effect": "Sector ETFs with a positive trailing return keep beating cash over the next month.",
+ "why": "Slow diffusion of information and trend-following flows make returns persist for months.",
+ "evidence": [{"cite": "Moskowitz, Ooi & Pedersen (2012), Time series momentum, Journal of Financial Economics", "url": ""}],
+ "universe": "The 11 Select Sector SPDR ETFs",
+ "signal": "On the first trading day of each month, hold every sector whose return over lookback days (ending skip days ago) is positive, equal weight; cash otherwise",
+ "horizon": "1 month",
+ "params": {"lookback": [126, 252], "skip": [0, 21]},
+ "data_needed": ["prices"],
+ "risks": "Momentum crashes at sharp reversals (2009, 2020); only 11 assets, so few independent bets."}

@@ -1,0 +1,11 @@
+{"id": "H-0001", "proposed": "2026-12-13", "title": "Insider open-market buys",
+ "effect": "Stocks whose insiders buy $250K+ on the open market outperform over the following 1-3 months.",
+ "why": "Insiders know their company best; open-market purchases (unlike grants or plan trades) are voluntary bets with their own money.",
+ "evidence": [{"cite": "Lakonishok & Lee (2001), Are insider trades informative?, Review of Financial Studies", "url": ""},
+              {"cite": "Cohen, Malloy & Pomorski (2012), Decoding inside information, Journal of Finance", "url": ""}],
+ "universe": "Every stock with a qualifying Form 4 purchase since 2016, delisted names included",
+ "signal": "Hold each stock for hold_days trading days starting on the Form 4 filing date; equal weight across holdings",
+ "horizon": "21 or 63 trading days",
+ "params": {"min_value": [250000, 1000000], "hold_days": [21, 63], "top_role_only": [false, true]},
+ "data_needed": ["prices", "insider_buys"],
+ "risks": "Well known since the 2000s, so it may be arbitraged away; small caps carry wide spreads."}

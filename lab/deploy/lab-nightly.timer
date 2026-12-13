@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the research lab after each US trading day
+
+[Timer]
+OnCalendar=Tue..Sat 10:15 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,21 @@
+# PASS needs every gate on the out-of-sample slices, after costs.
+# Only Howard changes this file: Claude Code is denied edits to it
+# (.claude/settings.json), and a change here starts a new ledger era.
+
+[gates]
+# Probability the strategy beats the best of all trials so far by luck
+# (deflated Sharpe, Bailey & Lopez de Prado 2014). This is the main
+# multiple-testing guard.
+deflated_sharpe_min = 0.95
+# Annualized out-of-sample Sharpe after costs.
+oos_sharpe_min = 0.7
+# t-stat of out-of-sample daily returns (about Sharpe x sqrt(years)).
+oos_t_stat_min = 2.0
+# Worst peak-to-trough fall out of sample.
+max_drawdown_max = 0.25
+# Enough positions opened out of sample to mean something.
+min_trades = 100
+# Out-of-sample days in total (about 2 years).
+min_oos_days = 500
+# History must start before the 2020 crash.
+data_must_start_by = "2020-01-02"
