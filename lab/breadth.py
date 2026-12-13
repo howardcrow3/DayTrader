@@ -27,30 +27,50 @@ log = logging.getLogger("lab.breadth")
 KEY = "derived/breadth.json"
 
 
-def compute(close: pd.DataFrame, min_price: float = 5.0, history: int = 120) -> dict | None:
-    """close: dates x symbols. None when there is too little history to say anything."""
-    close = close.sort_index().dropna(axis=1, how="all")
-    if len(close) < 60 or close.shape[1] < 20:
-        return None
+COUNTS = ["universe", "above50_n", "above50_d", "above200_n", "above200_d", "advancers", "decliners", "highs", "lows"]
+
+
+def _counts(close: pd.DataFrame, min_price: float) -> pd.DataFrame:
+    """Per-day counts for one block of symbols; counts add up across blocks."""
     ok = close >= min_price                      # in the universe that day
-    n = ok.sum(axis=1)
-
-    def pct(mask: pd.DataFrame, base: pd.Series) -> pd.Series:
-        return (100.0 * (mask & ok).sum(axis=1) / base.where(base > 0)).round(1)
-
     avg50 = close.rolling(50, min_periods=50).mean()
     avg200 = close.rolling(200, min_periods=200).mean()
     change = close.diff()
     hi = close.rolling(252, min_periods=200).max()
     lo = close.rolling(252, min_periods=200).min()
-    frame = pd.DataFrame({
-        "universe": n,
-        "above50": pct(close > avg50, (avg50.notna() & ok).sum(axis=1)),
-        "above200": pct(close > avg200, (avg200.notna() & ok).sum(axis=1)),
+    return pd.DataFrame({
+        "universe": ok.sum(axis=1),
+        "above50_n": ((close > avg50) & ok).sum(axis=1),
+        "above50_d": (avg50.notna() & ok).sum(axis=1),
+        "above200_n": ((close > avg200) & ok).sum(axis=1),
+        "above200_d": (avg200.notna() & ok).sum(axis=1),
         "advancers": ((change > 0) & ok).sum(axis=1),
         "decliners": ((change < 0) & ok).sum(axis=1),
         "highs": ((close >= hi) & ok).sum(axis=1),
         "lows": ((close <= lo) & ok).sum(axis=1),
+    })
+
+
+def compute(close: pd.DataFrame, min_price: float = 5.0, history: int = 120, block: int = 1000) -> dict | None:
+    """close: dates x symbols. None when there is too little history to say anything.
+
+    Worked out `block` symbols at a time, so the rolling windows never exist
+    for the whole market at once (memory on the small server).
+    """
+    close = close.sort_index().dropna(axis=1, how="all")
+    if len(close) < 60 or close.shape[1] < 20:
+        return None
+    total = None
+    for b in range(0, close.shape[1], block):
+        part = _counts(close.iloc[:, b:b + block], min_price)
+        total = part if total is None else total + part
+    pct = lambda n, d: (100.0 * total[n] / total[d].where(total[d] > 0)).round(1)
+    frame = pd.DataFrame({
+        "universe": total["universe"],
+        "above50": pct("above50_n", "above50_d"),
+        "above200": pct("above200_n", "above200_d"),
+        "advancers": total["advancers"], "decliners": total["decliners"],
+        "highs": total["highs"], "lows": total["lows"],
     })
     frame["ad_line"] = (frame["advancers"] - frame["decliners"]).cumsum()
     frame = frame.iloc[1:].tail(history)         # the first day has no change to count
@@ -72,7 +92,7 @@ def write(store: Store, data_dir: Path, today: dt.date | None = None, min_price:
     assets = store.get_frame("universe/assets.parquet")
     symbols = data.listed(assets) if assets is not None else None
     start = (today - dt.timedelta(days=640)).isoformat()   # 252 trading days of look-back plus the history shown
-    close = data.load_panel(store, symbols, start, today.isoformat())["close"]
+    close = data.load_panel(store, symbols, start, today.isoformat(), fields=("close",))["close"]
     out = compute(close, min_price)
     if out is None:
         log.info("breadth: not enough bars stored yet")

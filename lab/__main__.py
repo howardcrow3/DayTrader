@@ -19,6 +19,7 @@ import argparse
 import json
 import logging
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -103,21 +104,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"removed {len(entries) - len(keep)} entries; {len(keep)} remain")
         runner.write_summary(store)
     elif cmd == "nightly":
-        client = alpaca()
-        data.backfill(store, client, s.history_start)  # no-op once history is stored
-        data.update_recent(store, client)
-        data.update_insider_events(store, s.sec_user_agent, int(s.history_start[:4]))
-        try:
-            fill()  # a DoltHub outage must not stop the backtests
-        except Exception:
-            logging.getLogger("lab").exception("DoltHub fill failed; continuing without it")
-        runner.run_new(store, s)
-        runner.write_summary(store)
-        print(f"ledger: {len(ledger.load(store))} entries")
-        try:
-            breadth.write(store, s.data_dir)  # for the dashboard; never a reason to fail the night
-        except Exception:
-            logging.getLogger("lab").exception("breadth failed")
+        # Each step in its own process, so memory one step used is back with the
+        # system before the next starts (the server has 1 GB, shared with the dashboard).
+        def step(name: str, must: bool) -> None:
+            code = subprocess.run([sys.executable, "-m", "lab", name]).returncode
+            if code:
+                logging.getLogger("lab").error("step %s exited %d%s", name, code, "" if must else "; continuing")
+                if must:
+                    raise SystemExit(code)
+        step("backfill", True)       # no-op once history is stored
+        step("update", True)
+        step("fill-delisted", False)  # a Tiingo or DoltHub outage must not stop the backtests
+        step("run", True)
+        step("report", False)
+        step("breadth", False)        # for the dashboard; never a reason to fail the night
     else:
         ap.error(f"unknown command {cmd}")
     return 0
