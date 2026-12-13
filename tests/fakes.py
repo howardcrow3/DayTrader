@@ -5,6 +5,7 @@ format the real host uses (CSV, XML, JSON or HTML), so each job runs its real fe
 The numbers are invented and deterministic; they are shaped to look plausible, nothing more.
 """
 import datetime as dt
+import email.utils
 import json
 import math
 
@@ -229,6 +230,67 @@ def kalshi_json(cursor: str | None) -> dict:
     return {"events": [event(*e) for e in KALSHI[3:]] + [event(*KALSHI[0])], "cursor": ""}
 
 
+NOW_MS = int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)
+QUAKES = [("us7000a", 7.1, "85 km SE of Hualien City, Taiwan", 121.9, 23.7, 22.0, 1, 3), ("us7000b", 5.8, "Central Chile", -71.2, -33.0, 60.0, 0, 9),
+          ("us7000c", 4.6, "Fiji region", 178.3, -17.9, 540.0, 0, 30), ("us7000d", 4.9, "off the coast of Oregon", -126.0, 43.5, 10.0, 0, 50),
+          ("us7000e", 6.0, "Hindu Kush region, Afghanistan", 70.7, 36.4, 190.0, 0, 70), ("us7000f", 5.1, "Crete, Greece", 25.1, 35.0, 15.0, 0, 100)]
+
+
+def quakes_json() -> dict:
+    feats = [{"type": "Feature", "id": i, "properties": {"mag": m, "place": place, "time": NOW_MS - h * 3_600_000, "tsunami": ts,
+                                                           "url": f"https://earthquake.usgs.gov/earthquakes/eventpage/{i}"},
+              "geometry": {"type": "Point", "coordinates": [lon, lat, depth]}} for i, m, place, lon, lat, depth, ts, h in QUAKES]
+    feats.append({"type": "Feature", "id": "bad", "properties": {"mag": None, "place": "no magnitude yet", "time": NOW_MS}, "geometry": None})
+    return {"type": "FeatureCollection", "features": feats}
+
+
+def eonet_json() -> dict:
+    def iso(hours):
+        return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    def ev(i, title, cat, track):
+        return {"id": i, "title": title, "link": f"https://eonet.gsfc.nasa.gov/api/v3/events/{i}", "categories": [{"id": cat, "title": cat}],
+                "geometry": [{"date": iso(h), "type": "Point", "coordinates": [lon, lat], "magnitudeValue": v, "magnitudeUnit": u}
+                             for h, lon, lat, v, u in track]}
+    return {"events": [
+        ev("EONET_1", "Tropical Cyclone Mara", "severeStorms", [(48, 130.0, 12.0, 45, "kts"), (2, 126.5, 15.2, 100, "kts")]),
+        ev("EONET_2", "Ridge Fire, California", "wildfires", [(30, -120.4, 37.1, 24000, "acres")]),
+        ev("EONET_3", "Mount Etna Volcano, Italy", "volcanoes", [(20, 15.0, 37.75, None, None)]),
+        ev("EONET_4", "Savanna fire, Northern Territory", "wildfires", [(60, 133.0, -15.5, 1200, "acres")]),
+        ev("EONET_5", "Iceberg A-99", "seaLakeIce", [(5, -40.0, -60.0, None, None)]),
+        {"id": "EONET_6", "title": "Flood with an outline only", "categories": [{"id": "floods"}],
+         "geometry": [{"date": iso(3), "type": "Polygon", "coordinates": [[[1, 1], [2, 2], [1, 2], [1, 1]]]}]}]}
+
+
+def gdacs_rss() -> str:
+    def item(etype, eid, title, level, lat, lon, country, hours):
+        when = email.utils.format_datetime(dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours), usegmt=True)
+        return (f"<item><title>{title}</title><link>https://www.gdacs.org/report.aspx?eventtype={etype}&amp;eventid={eid}</link>"
+                f"<pubDate>{when}</pubDate><gdacs:fromdate>{when}</gdacs:fromdate><gdacs:alertlevel>{level}</gdacs:alertlevel>"
+                f"<gdacs:eventtype>{etype}</gdacs:eventtype><gdacs:eventid>{eid}</gdacs:eventid><gdacs:country>{country}</gdacs:country>"
+                f"<geo:Point><geo:lat>{lat}</geo:lat><geo:long>{lon}</geo:long></geo:Point><georss:point>{lat} {lon}</georss:point></item>")
+    items = [item("TC", 1001, "Red alert for tropical cyclone MARA-26 in Philippines", "Red", 15.2, 126.5, "Philippines", 4),
+             item("FL", 1002, "Orange flood alert in Bangladesh", "Orange", 24.0, 90.3, "Bangladesh", 40),
+             item("EQ", 1003, "Green earthquake alert (Magnitude 5.1M) in Greece", "Green", 35.0, 25.1, "Greece", 100),
+             item("DR", 1004, "Orange drought alert in Southern Africa", "Orange", -19.0, 29.0, "Zimbabwe", 300)]
+    return ('<?xml version="1.0" encoding="utf-8"?><rss version="2.0" xmlns:gdacs="http://www.gdacs.org" '
+            'xmlns:geo="http://www.w3.org/2003/01/geo/wgs84_pos#" xmlns:georss="http://www.georss.org/georss">'
+            f'<channel><title>GDACS RSS information</title>{"".join(items)}</channel></rss>')
+
+
+def nws_json() -> dict:
+    def alert(i, event, severity, area, ring, hours_left=3):
+        now = dt.datetime.now(dt.timezone.utc)
+        return {"id": f"https://api.weather.gov/alerts/{i}", "type": "Feature",
+                "geometry": {"type": "Polygon", "coordinates": [ring]} if ring else None,
+                "properties": {"id": i, "event": event, "severity": severity, "areaDesc": area, "sent": (now - dt.timedelta(hours=1)).isoformat(),
+                               "expires": (now + dt.timedelta(hours=hours_left)).isoformat(), "headline": f"{event} for {area}"}}
+    return {"type": "FeatureCollection", "features": [
+        alert("urn:oid:1", "Tornado Warning", "Extreme", "Moore, OK; Norman, OK", [[-97.6, 35.2], [-97.2, 35.2], [-97.2, 35.5], [-97.6, 35.5], [-97.6, 35.2]]),
+        alert("urn:oid:2", "Severe Thunderstorm Warning", "Severe", "Tarrant, TX", [[-97.5, 32.6], [-97.0, 32.6], [-97.0, 33.0], [-97.5, 32.6]]),
+        alert("urn:oid:3", "Blizzard Warning", "Severe", "Zone-coded, no outline", None),
+        alert("urn:oid:4", "Flash Flood Warning", "Severe", "Already over", [[-90.0, 30.0], [-89.5, 30.0], [-89.5, 30.4], [-90.0, 30.0]], hours_left=-2)]}
+
+
 def tiingo_daily(symbol: str) -> list:
     n = sum(map(ord, symbol))
     return [{"date": d.isoformat(), "close": _wave(i + n, 80 + n % 90, 0.001 * (1 if n % 3 else -1), 0.03, 45),
@@ -267,6 +329,16 @@ def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, html=aaii_html())
     if host == "gamma-api.polymarket.com":
         return httpx.Response(200, json=events_json())
+    if host == "earthquake.usgs.gov":
+        return httpx.Response(200, json=quakes_json())
+    if host == "eonet.gsfc.nasa.gov":
+        return httpx.Response(200, json=eonet_json())
+    if host == "www.gdacs.org":
+        return httpx.Response(200, text=gdacs_rss())
+    if host == "api.weather.gov":
+        if "limit" in q:
+            return httpx.Response(400, json={"title": "Bad Request", "detail": "limit is not a recognized parameter"})
+        return httpx.Response(200, json=nws_json())
     if host == "external-api.kalshi.com":
         return httpx.Response(200, json=kalshi_json(q.get("cursor")))
     if host == "stooq.com":

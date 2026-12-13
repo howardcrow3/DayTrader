@@ -111,6 +111,8 @@ export interface IntelData {
 }
 export interface HealthJob { name: string; label: string; state: JobState; age: number | null; every: number; max_age: number; error: string | null; needs: string | null; ms: number | null; count: number | null }
 export interface ProbeRow { name: string; host: string; phase: string; status: number | null; ok: boolean; ms: number; error?: string }
+export interface WorldEvent { id: string; layer: string; title: string; lat: number; lon: number; time: number; severity: 1 | 2 | 3; url: string | null; detail: string; source: string }
+export interface World { events: WorldEvent[]; layers: Record<string, string>; counts: Record<string, number>; errors: Record<string, string>; age: number | null; now: number }
 export interface Health {
   now: number; jobs: HealthJob[]; probe: { at?: number; rows?: ProbeRow[] };
   system: { memory?: { total: number; available: number; swap_total: number; swap_free: number }; process_rss?: number; disk?: { total: number; free: number }; database?: number; load?: number };
@@ -133,6 +135,7 @@ export const api = {
   insider: (id: string) => get<InsiderItem>(`/api/insider/${encodeURIComponent(id)}`),
   intel: () => get<IntelData>("/api/intel"),
   health: () => get<Health>("/api/health"),
+  world: (hours: number) => get<World>(`/api/world?hours=${hours}`),
   rerun: (name: string) => fetch(`/api/intel/refresh/${encodeURIComponent(name)}`, { method: "POST" }),
   news: (symbol: string) => get<Article[]>(`/api/news?symbol=${encodeURIComponent(symbol)}&limit=30`),
 };

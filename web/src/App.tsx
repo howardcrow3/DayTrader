@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Responsive, WidthProvider, type Layout, type Layouts } from "react-grid-layout";
 import { api } from "./api";
 import { Calendar } from "./components/Calendar";
@@ -18,6 +18,8 @@ import { Tape } from "./components/Tape";
 import { DetailContext, type DetailTarget } from "./detail";
 import { ago } from "./format";
 
+// The map library is large, so it loads on its own after the rest of the page.
+const WorldMap = lazy(() => import("./components/WorldMap"));
 const Grid = WidthProvider(Responsive);
 const LAYOUT_KEY = "daytrader.layout.v4";
 const BREAKPOINTS = { lg: 1400, md: 1000, sm: 700, xs: 0 };
@@ -28,18 +30,25 @@ const box = (b: Box[]): Layout[] => b.map(([i, x, y, w, h]) => ({ i, x, y, w, h,
 
 /** Layout A, "Trading desk": markets strip, then live+sectors | stocks | stories, then economy + calendar. */
 const DEFAULTS: Layouts = {
-  lg: box([["markets", 0, 0, 12, 4], ["live", 0, 4, 4, 9], ["sectors", 0, 13, 4, 7], ["stocks", 4, 4, 4, 16], ["stories", 8, 4, 4, 16], ["economy", 0, 20, 8, 9], ["calendar", 8, 20, 4, 9], ["insiders", 0, 29, 12, 11], ["mood", 0, 40, 4, 12], ["rates", 4, 40, 4, 12], ["events", 8, 40, 4, 12], ["worldmoney", 0, 52, 4, 11], ["crypto", 4, 52, 4, 11], ["positioning", 8, 52, 4, 11]]),
-  md: box([["markets", 0, 0, 8, 8], ["live", 0, 8, 4, 9], ["sectors", 4, 8, 4, 9], ["stories", 0, 17, 4, 16], ["stocks", 4, 17, 4, 16], ["economy", 0, 33, 8, 11], ["insiders", 0, 44, 8, 12], ["calendar", 0, 56, 8, 8], ["mood", 0, 64, 4, 12], ["rates", 4, 64, 4, 12], ["events", 0, 76, 4, 12], ["worldmoney", 4, 76, 4, 12], ["crypto", 0, 88, 4, 11], ["positioning", 4, 88, 4, 11]]),
-  sm: box([["markets", 0, 0, 6, 10], ["live", 0, 10, 6, 10], ["stories", 0, 20, 6, 16], ["stocks", 0, 36, 6, 14], ["sectors", 0, 50, 6, 8], ["economy", 0, 58, 6, 14], ["insiders", 0, 72, 6, 13], ["calendar", 0, 85, 6, 9], ["mood", 0, 94, 6, 12], ["rates", 0, 106, 6, 12], ["events", 0, 118, 6, 12], ["worldmoney", 0, 130, 6, 11], ["crypto", 0, 141, 6, 11], ["positioning", 0, 152, 6, 11]]),
-  xs: box([["markets", 0, 0, 1, 14], ["live", 0, 14, 1, 8], ["stories", 0, 22, 1, 16], ["stocks", 0, 38, 1, 14], ["sectors", 0, 52, 1, 9], ["economy", 0, 61, 1, 22], ["calendar", 0, 83, 1, 10], ["insiders", 0, 93, 1, 14], ["mood", 0, 107, 1, 12], ["rates", 0, 119, 1, 12], ["events", 0, 131, 1, 12], ["worldmoney", 0, 143, 1, 11], ["crypto", 0, 154, 1, 11], ["positioning", 0, 165, 1, 11]]),
+  lg: box([["markets", 0, 0, 12, 4], ["live", 0, 4, 4, 9], ["sectors", 0, 13, 4, 7], ["stocks", 4, 4, 4, 16], ["stories", 8, 4, 4, 16], ["economy", 0, 20, 8, 9], ["calendar", 8, 20, 4, 9], ["insiders", 0, 29, 12, 11], ["mood", 0, 55, 4, 12], ["rates", 4, 55, 4, 12], ["events", 8, 55, 4, 12], ["worldmoney", 0, 67, 4, 11], ["crypto", 4, 67, 4, 11], ["positioning", 8, 67, 4, 11], ["world", 0, 40, 12, 15]]),
+  md: box([["markets", 0, 0, 8, 8], ["live", 0, 8, 4, 9], ["sectors", 4, 8, 4, 9], ["stories", 0, 17, 4, 16], ["stocks", 4, 17, 4, 16], ["economy", 0, 33, 8, 11], ["insiders", 0, 44, 8, 12], ["calendar", 0, 56, 8, 8], ["mood", 0, 79, 4, 12], ["rates", 4, 79, 4, 12], ["events", 0, 91, 4, 12], ["worldmoney", 4, 91, 4, 12], ["crypto", 0, 103, 4, 11], ["positioning", 4, 103, 4, 11], ["world", 0, 64, 8, 15]]),
+  sm: box([["markets", 0, 0, 6, 10], ["live", 0, 10, 6, 10], ["stories", 0, 20, 6, 16], ["stocks", 0, 36, 6, 14], ["sectors", 0, 50, 6, 8], ["economy", 0, 58, 6, 14], ["insiders", 0, 72, 6, 13], ["calendar", 0, 85, 6, 9], ["mood", 0, 110, 6, 12], ["rates", 0, 122, 6, 12], ["events", 0, 134, 6, 12], ["worldmoney", 0, 146, 6, 11], ["crypto", 0, 157, 6, 11], ["positioning", 0, 168, 6, 11], ["world", 0, 94, 6, 16]]),
+  xs: box([["markets", 0, 0, 1, 14], ["live", 0, 14, 1, 8], ["stories", 0, 22, 1, 16], ["stocks", 0, 38, 1, 14], ["sectors", 0, 52, 1, 9], ["economy", 0, 61, 1, 22], ["calendar", 0, 83, 1, 10], ["insiders", 0, 93, 1, 14], ["mood", 0, 125, 1, 12], ["rates", 0, 137, 1, 12], ["events", 0, 149, 1, 12], ["worldmoney", 0, 161, 1, 11], ["crypto", 0, 172, 1, 11], ["positioning", 0, 183, 1, 11], ["world", 0, 107, 1, 18]]),
 };
 
-const PHONE_ORDER = ["markets", "live", "stories", "stocks", "mood", "insiders", "sectors", "events", "rates", "economy", "worldmoney", "crypto", "positioning", "calendar"];
+const PHONE_ORDER = ["markets", "live", "stories", "stocks", "mood", "world", "insiders", "sectors", "events", "rates", "economy", "worldmoney", "crypto", "positioning", "calendar"];
 
 function loadLayouts(): Layouts {
   try {
     const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "null");
-    if (saved && typeof saved === "object") return saved as Layouts;
+    if (saved && typeof saved === "object") {
+      // A panel added since the layout was saved takes its default place; nothing the person arranged moves.
+      for (const bp of Object.keys(DEFAULTS)) {
+        const have = new Set((saved[bp] ?? []).map((l: Layout) => l.i));
+        saved[bp] = [...(saved[bp] ?? []), ...DEFAULTS[bp].filter((l) => !have.has(l.i)).map((l) => ({ ...l, y: Infinity }))];
+      }
+      return saved as Layouts;
+    }
   } catch { /* ignore a bad saved layout */ }
   return DEFAULTS;
 }
@@ -99,6 +108,7 @@ export function App() {
     <div key="economy"><Panel title="Economy"><Economy items={data?.macro ?? []} /></Panel></div>,
     <div key="insiders"><Insiders items={data?.insiders ?? []} status={data?.status ?? {}} /></div>,
     <div key="calendar"><Panel title="Calendar"><Calendar events={data?.calendar ?? []} /></Panel></div>,
+    <div key="world"><Suspense fallback={<Panel title="World events"><p className="empty">Loading the map…</p></Panel>}><WorldMap /></Suspense></div>,
     <div key="mood"><Mood data={intel} /></div>,
     <div key="rates"><Rates data={intel} /></div>,
     <div key="events"><Events data={intel} /></div>,
