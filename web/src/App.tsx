@@ -28,6 +28,7 @@ const BREAKPOINTS = { lg: 1400, md: 1000, sm: 700, xs: 0 };
 const COLS = { lg: 12, md: 8, sm: 6, xs: 1 };
 
 type Box = [string, number, number, number, number];
+const ROW_HEIGHT = 30, ROW_GAP = 28, TILE_MIN = 104, TILE_GAP = 16;  // one grid row and the gap between panels, in pixels
 const box = (b: Box[]): Layout[] => b.map(([i, x, y, w, h]) => ({ i, x, y, w, h, minW: 1, minH: 3 }));
 
 /** Layout A, "Trading desk": markets strip, then live+sectors | stocks | stories, then economy + calendar. */
@@ -101,6 +102,36 @@ export function App() {
   };
   const session = data ? SESSION[data.session] : null;
   const narrow = useNarrow();
+  // The markets strip is exactly as tall as its tiles need. A fixed height left a band of empty space
+  // under one row of tiles on a wide screen, and a saved layout would have kept it.
+  const tileCount = data?.markets.length ?? 0;
+  useEffect(() => {
+    if (narrow || !tileCount) return;
+    const panel = document.querySelector<HTMLElement>('.panel[aria-label="Markets"]');
+    const tiles = panel?.querySelector<HTMLElement>(".tiles"), head = panel?.querySelector<HTMLElement>(".panel-head"), body = panel?.querySelector<HTMLElement>(".panel-body");
+    if (!panel || !tiles || !head || !body) return;
+    const fit = () => {
+      if (!tiles.offsetHeight) return;
+      // Even rows: 12 tiles sit as 12, 6+6 or 4+4+4, never 10 with 2 left over.
+      const most = Math.max(1, Math.floor((tiles.clientWidth + TILE_GAP) / (TILE_MIN + TILE_GAP)));
+      const cols = Math.ceil(tileCount / Math.ceil(tileCount / most));
+      const want = `repeat(${cols}, minmax(0, 1fr))`;
+      if (tiles.style.gridTemplateColumns !== want) tiles.style.gridTemplateColumns = want;
+      const pad = getComputedStyle(body);
+      const px = head.offsetHeight + tiles.offsetHeight + parseFloat(pad.paddingTop) + parseFloat(pad.paddingBottom);
+      const rows = Math.max(2, Math.ceil((px + ROW_GAP) / (ROW_HEIGHT + ROW_GAP)));
+      setLayouts((prev) => {
+        let changed = false;
+        const next: Layouts = {};
+        for (const bp of Object.keys(prev)) next[bp] = prev[bp].map((l) => (l.i === "markets" && l.h !== rows ? (changed = true, { ...l, h: rows, minH: 2 }) : l));
+        return changed ? next : prev;
+      });
+    };
+    const watch = new ResizeObserver(fit);
+    watch.observe(tiles);
+    fit();
+    return () => watch.disconnect();
+  }, [narrow, tileCount]);
   const panels = [
     <div key="markets"><Panel title="Markets"><Markets items={data?.markets ?? []} /></Panel></div>,
     <div key="brief"><Brief /></div>,
@@ -144,7 +175,7 @@ export function App() {
       </header>
       <Tape data={data} />
       {narrow ? <div className="stack">{PHONE_ORDER.map((k) => panels.find((p) => p.key === k))}</div> : (
-        <Grid className="grid" layouts={layouts} breakpoints={BREAKPOINTS} cols={COLS} rowHeight={30} margin={[28, 28]}
+        <Grid className="grid" layouts={layouts} breakpoints={BREAKPOINTS} cols={COLS} rowHeight={ROW_HEIGHT} margin={[ROW_GAP, ROW_GAP]}
           draggableHandle=".drag-handle" onLayoutChange={onLayout} compactType="vertical">
           {panels}
         </Grid>
