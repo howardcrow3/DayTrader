@@ -21,7 +21,7 @@ import time
 from collections import Counter
 
 from . import geo
-from .stories import COMPANIES, TICKER_NEWS, entities
+from .stories import COMPANIES, TICKER_FEEDS, entities
 
 log = logging.getLogger("dashboard.signals")
 DAY = 86400
@@ -54,7 +54,7 @@ def converge(stories: list[dict], filings: list[dict], flags: dict, earnings: li
         seen.setdefault(sym, {}).setdefault(stream, words)
 
     for card in stories:
-        outlets = [o for o in card.get("outlets", []) if o != TICKER_NEWS]   # the per-stock feed is not an outlet
+        outlets = [o for o in card.get("outlets", []) if o not in TICKER_FEEDS]   # a per-stock feed is not an outlet
         if now - card.get("last", 0) > DAY or len(outlets) < 2:
             continue
         # Only the stock the story is about. Seen live: a story on Nvidia's chip supply named Micron in

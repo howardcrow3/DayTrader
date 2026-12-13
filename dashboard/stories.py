@@ -6,6 +6,7 @@ available; otherwise a story shows its most representative headline.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -157,6 +158,9 @@ def representative(story: dict) -> dict:
     return arts[max(range(len(arts)), key=scores.__getitem__)]
 
 
+WORLD_WEIGHT = 0.5
+
+
 def score(story: dict, now: float, boost_tickers: set[str], half_life_h: float = 6.0, tiers: dict | None = None) -> float:
     names = {a["source"] for a in story["articles"]}
     outlets = len(names)
@@ -166,12 +170,19 @@ def score(story: dict, now: float, boost_tickers: set[str], half_life_h: float =
         outlets = newsintel.outlet_weight(names, tiers)
         weight = newsintel.TIER_WEIGHT[newsintel.best_tier(names, tiers)]
     s = (outlets + 0.25 * len(story["articles"])) * 0.5 ** (age_h / half_life_h) * weight
+    arts = story["articles"]
+    if tiers is not None and sum(WORLD in (a.get("topics") or []) for a in arts) * 2 > len(arts) and not any(a.get("tickers") for a in arts):
+        s *= WORLD_WEIGHT   # world news with no stock in it sits below market news in the main list; the World chip shows it all
     if boost_tickers & set(story_tickers(story)):
         s *= 1.5
     return s
 
 
 TICKER_NEWS = "Yahoo Finance (by ticker)"  # per-stock headline feed; every item is stamped with that stock's ticker
+GOOGLE_NEWS = "Google News (by ticker)"
+FINNHUB_NEWS = "Finnhub (by ticker)"
+TICKER_FEEDS = {TICKER_NEWS, GOOGLE_NEWS, FINNHUB_NEWS}   # none of these is an outlet, and none proves a story is about the stock
+WORLD = "World"
 
 
 ROUNDUP = re.compile(r"biggest (?:stock )?mov|stocks making|stock movers|movers:|stocks to watch|& more|and more\b|premarket|midday", re.I)
@@ -196,7 +207,7 @@ def story_tickers(story: dict, limit: int = 6) -> list[str]:
     for a in story["articles"]:
         # in the order the article gives them, so ties come out the same way on every run
         named = list(dict.fromkeys(list(a.get("tickers", [])) + [e[1:] for e in a.get("_entities", []) if e.startswith("$")]))
-        if a.get("source") == TICKER_NEWS or _is_roundup(a, named):
+        if a.get("source") in TICKER_FEEDS or _is_roundup(a, named):
             weak.update(named)
         else:
             ordinary += 1
@@ -224,7 +235,7 @@ def to_card(story: dict, now: float, boost: set[str], summary: dict | None, tier
         "summarized": False,
         "tickers": story_tickers(story),
         "topics": [t for t, _ in topics.most_common(3)],
-        "outlets": sorted({a["source"] for a in arts}),
+        "outlets": sorted({a["source"] for a in arts} - TICKER_FEEDS) or sorted({a["source"] for a in arts}),
         "count": len(arts),
         "first": arts[0]["published"],
         "last": arts[-1]["published"],
@@ -324,7 +335,9 @@ async def build(store, cfg: dict, summarizer: Summarizer | None, now: float | No
     now = now or time.time()
     scfg = cfg.get("stories", {})
     items = [a for a in store.list_news(limit=2000) if now - a["published"] <= scfg.get("window_hours", 48) * 3600]
-    stories = group(items, scfg.get("companies"), scfg.get("threshold", 0.18), scfg.get("strong", 0.5))
+    # Grouping compares every article with every story: seconds of work once there are a thousand articles.
+    # It runs on a worker thread so the page keeps answering meanwhile.
+    stories = await asyncio.to_thread(group, items, scfg.get("companies"), scfg.get("threshold", 0.18), scfg.get("strong", 0.5))
     boost = set(cfg["quotes"].get("watchlist", [])) | {t["symbol"] for t in store.get("trending", [])}
     cache: dict = store.get("summaries", {})
     cards = []

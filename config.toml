@@ -110,8 +110,15 @@ count = 10
 # time, seen on the hosted site), so they are off; the list is then built from which stocks the news
 # is about. Set true, or TRENDING_YAHOO=1 in .env, when running from a home connection.
 yahoo = false
-# Fetch per-stock Yahoo headlines for this many of the top names.
+# Fetch per-stock headlines for this many of the top names.
 headlines_for_top = 6
+# Where per-stock headlines come from when Yahoo is off: Google News search (no key) and Finnhub
+# company news (FINNHUB_API_KEY). Each run also covers `watchlist_per_run` watchlist names in turn.
+google_news = true
+# Ask at most this often, so a search per stock stays a light load on Google and Finnhub.
+headlines_every_minutes = 15
+finnhub_news = true
+watchlist_per_run = 2
 
 # Live video news. `youtube` is a channel handle; the server looks up whatever
 # that channel is streaming live right now. Channels that are not live show a link instead.
@@ -343,6 +350,89 @@ name = "Al Jazeera"
 url = "https://www.aljazeera.com/xml/rss/all.xml"
 tier = 2
 tags = ["World"]
+
+# Added from docs/sources_catalog.toml: every keyless feed there that answered the server.
+[[news.feeds]]
+name = "BIS central bank speeches"
+url = "https://www.bis.org/doclist/cbspeeches.rss"
+tier = 1
+
+[[news.feeds]]
+name = "Census indicators"
+url = "https://www.census.gov/economic-indicators/indicator.xml"
+tier = 1
+
+[[news.feeds]]
+name = "EIA Today in Energy"
+url = "https://www.eia.gov/rss/todayinenergy.xml"
+tier = 1
+
+[[news.feeds]]
+name = "SEC press releases"
+url = "https://www.sec.gov/news/pressreleases.rss"
+tier = 1
+sec = true          # the SEC wants the declared SEC_USER_AGENT; not yet seen from the server
+
+[[news.feeds]]
+name = "Bloomberg Economics"
+url = "https://feeds.bloomberg.com/economics/news.rss"
+tier = 2
+
+[[news.feeds]]
+name = "Financial Times"
+url = "https://www.ft.com/rss/home"
+tier = 2
+
+[[news.feeds]]
+name = "BBC Business"
+url = "https://feeds.bbci.co.uk/news/business/rss.xml"
+tier = 2
+
+[[news.feeds]]
+name = "WSJ World"
+url = "https://feeds.a.dj.com/rss/RSSWorldNews.xml"
+tier = 2
+tags = ["World"]
+
+[[news.feeds]]
+name = "New York Times World"
+url = "https://rss.nytimes.com/services/xml/rss/nyt/World.xml"
+tier = 2
+tags = ["World"]
+
+[[news.feeds]]
+name = "NPR News"
+url = "https://feeds.npr.org/1004/rss.xml"
+tier = 2
+tags = ["World"]
+
+[[news.feeds]]
+name = "Deutsche Welle"
+url = "https://rss.dw.com/rdf/rss-en-all"
+tier = 2
+tags = ["World"]
+
+[[news.feeds]]
+name = "France 24"
+url = "https://www.france24.com/en/rss"
+tier = 2
+tags = ["World"]
+
+[[news.feeds]]
+name = "UN News"
+url = "https://news.un.org/feed/subscribe/en/news/all/rss.xml"
+tier = 1
+tags = ["World"]
+
+[[news.feeds]]
+name = "Seeking Alpha"
+url = "https://seekingalpha.com/market_currents.xml"
+tier = 3
+
+[[news.feeds]]
+name = "Investing.com"
+url = "https://www.investing.com/rss/news.rss"
+tier = 3
 
 # Topic tags: a headline gets a tag when it contains any of the words (case-insensitive).
 [news.topics]

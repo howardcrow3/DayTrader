@@ -1,0 +1,147 @@
+"""The wider feed list and per-stock headlines from Google News search and Finnhub."""
+import asyncio
+import datetime as dt
+import time
+
+import httpx
+import pytest
+
+from dashboard import newsintel, refresh, stories
+from dashboard.config import load_config
+from dashboard.db import Store
+from dashboard.sources import news, trending
+
+NOW = 1_800_000_000.0
+
+
+def test_feeds_are_unique_tiered_and_world_ones_are_tagged():
+    feeds = load_config()["news"]["feeds"]
+    assert len(feeds) >= 25
+    assert len({f["name"] for f in feeds}) == len(feeds) == len({f["url"] for f in feeds})
+    assert all(f.get("tier") in (1, 2, 3) and f["url"].startswith("https://") for f in feeds)
+    by = {f["name"]: f for f in feeds}
+    for name in ("BBC World", "New York Times World", "Deutsche Welle", "France 24", "UN News"):
+        assert "World" in by[name]["tags"], name
+    assert by["SEC press releases"]["sec"] is True
+    assert not set(by) & stories.TICKER_FEEDS
+
+
+def test_google_query_and_tidy():
+    assert trending.google_query("NVDA", "Nvidia") == '"Nvidia" NVDA stock'
+    assert trending.google_query("ZZZ") == "ZZZ stock"
+    def item(i, title, age_h):
+        return {"id": str(i), "source": stories.GOOGLE_NEWS, "title": title, "link": "", "summary": "<a>junk</a>",
+                "published": NOW - age_h * 3600, "topics": [], "tickers": []}
+    rows = [item(1, "Nvidia tops estimates - Reuters", 2), item(2, "Old story - CNBC", 60), item(3, "No publisher here", 1)]
+    rows += [item(10 + i, f"Filler {i} | Barron's", 3 + i) for i in range(20)]
+    out = trending.tidy_google(rows, "NVDA", NOW)
+    assert len(out) == 12 and out[0]["title"] == "No publisher here" and out[0]["summary"] == ""
+    assert out[1]["title"] == "Nvidia tops estimates" and out[1]["summary"] == "via Reuters"
+    assert all(o["tickers"] == ["NVDA"] for o in out) and "Old story" not in {o["title"] for o in out}
+
+
+def test_parse_finnhub_news():
+    rows = [{"headline": "Apple unveils a thing", "datetime": NOW - 3600, "source": "Reuters", "summary": "Details <b>here</b>.", "url": "https://x.test/a"},
+            {"headline": "", "datetime": NOW}, {"headline": "Too old", "datetime": NOW - 5 * 86400},
+            {"headline": "Clock ahead", "datetime": NOW + 9999, "url": "https://x.test/b"}, {"headline": "No time"}]
+    out = trending.parse_finnhub_news(rows, "AAPL", stories.FINNHUB_NEWS, {"Tech": ["apple"]}, NOW)
+    assert [o["title"] for o in out] == ["Clock ahead", "Apple unveils a thing"]
+    assert out[0]["published"] == NOW and out[1]["summary"].startswith("via Reuters · Details") and "<b>" not in out[1]["summary"]
+    assert out[1]["tickers"] == ["AAPL"] and out[1]["topics"] == ["Tech"] and out[1]["source"] == stories.FINNHUB_NEWS
+    assert trending.parse_finnhub_news({"error": "no"}, "AAPL", "x", {}, NOW) == []
+
+
+def _refresher(tmp_path, watch=("AAPL", "MSFT", "TSLA")):
+    cfg = load_config()
+    cfg["quotes"]["watchlist"] = list(watch)
+    return refresh.Refresher(cfg, Store(tmp_path / "t.db")), cfg
+
+
+def test_ticker_headlines_rotate_wait_and_stop_after_a_refusal(tmp_path, monkeypatch):
+    r, cfg = _refresher(tmp_path)
+    asked = []
+    now = time.time()
+
+    async def google(client, symbol, company=None):
+        asked.append(("g", symbol, company))
+        if symbol == "MSFT":
+            raise httpx.HTTPError("503 from Google")
+        return (f"<rss><channel><item><title>{symbol} jumps - Reuters</title><link>https://x.test/{symbol}</link>"
+                f"<pubDate>{dt.datetime.fromtimestamp(now - 60, dt.timezone.utc).strftime('%a, %d %b %Y %H:%M:%S GMT')}</pubDate></item></channel></rss>").encode()
+
+    async def finnhub(client, symbol, token, today, days=3):
+        asked.append(("f", symbol))
+        raise httpx.HTTPError("401 for url https://finnhub.io/api/v1/company-news?token=SECRETKEY123")
+
+    monkeypatch.setattr(trending, "fetch_google_news", google)
+    monkeypatch.setattr(trending, "fetch_finnhub_news", finnhub)
+    monkeypatch.setenv("FINNHUB_API_KEY", "SECRETKEY123")
+    tcfg, errors = cfg["trending"], {}
+    added = asyncio.run(r.ticker_headlines(None, ["NVDA", "BTC-USD"], tcfg, {}, errors))
+    # top name, then two watchlist names in turn; the crypto pair is not a stock; each source stops at its first refusal
+    assert [a[1] for a in asked if a[0] == "g"] == ["NVDA", "AAPL", "MSFT"] and asked[0][2] == "nvidia"
+    assert [a for a in asked if a[0] == "f"] == [("f", "NVDA")]
+    assert added == 2 and set(errors) == {"headlines:google", "headlines:finnhub"}
+    assert "SECRETKEY123" not in errors["headlines:finnhub"] and "REDACTED" in errors["headlines:finnhub"]
+    asked.clear()
+    assert asyncio.run(r.ticker_headlines(None, ["NVDA"], tcfg, {}, {})) == 0 and asked == []     # asked a moment ago: wait
+    r.store.put("headline_at", 0)
+    asyncio.run(r.ticker_headlines(None, [], tcfg, {}, {}))
+    assert [a[1] for a in asked if a[0] == "g"] == ["TSLA", "AAPL"]                                # the turn moved on
+
+
+def test_ticker_headlines_can_be_switched_off(tmp_path, monkeypatch):
+    r, cfg = _refresher(tmp_path)
+
+    async def boom(*a, **k):
+        raise AssertionError("should not be asked")
+
+    monkeypatch.setattr(trending, "fetch_google_news", boom)
+    monkeypatch.setattr(trending, "fetch_finnhub_news", boom)
+    monkeypatch.delenv("FINNHUB_API_KEY", raising=False)
+    errors = {}
+    assert asyncio.run(r.ticker_headlines(None, ["NVDA"], {**cfg["trending"], "google_news": False}, {}, errors)) == 0 and errors == {}
+
+
+def _art(source, title, tickers=(), topics=(), t=NOW):
+    return {"id": title, "source": source, "title": title, "summary": "", "link": "", "published": t,
+            "topics": list(topics), "tickers": list(tickers)}
+
+
+def test_per_stock_feeds_are_weak_evidence_and_not_outlets():
+    story = {"articles": [_art("CNBC", "Chip makers rally on export news", ["AMD"]),
+                          _art(stories.GOOGLE_NEWS, "Chip makers rally", ["NVDA"]),
+                          _art(stories.FINNHUB_NEWS, "Chip makers rally again", ["NVDA", "AMD"])], "first": NOW, "last": NOW, "id": "s1"}
+    assert stories.story_tickers(story) == ["AMD"]
+    card = stories.to_card(story, NOW, set(), None)
+    assert card["outlets"] == ["CNBC"]
+    alone = {"articles": [_art(stories.GOOGLE_NEWS, "Nvidia tops estimates", ["NVDA"])], "first": NOW, "last": NOW, "id": "s2"}
+    assert stories.story_tickers(alone) == ["NVDA"] and stories.to_card(alone, NOW, set(), None)["outlets"] == [stories.GOOGLE_NEWS]
+
+
+def test_world_news_without_a_stock_ranks_below_market_news():
+    tiers = {"BBC World": 2, "CNBC": 2}
+    world = {"articles": [_art("BBC World", "Election called in Ruritania", topics=["World"])], "first": NOW, "last": NOW}
+    market = {"articles": [_art("CNBC", "Fed holds rates steady")], "first": NOW, "last": NOW}
+    listed = {"articles": [_art("BBC World", "Sanctions hit Acme", ["ACME"], ["World"])], "first": NOW, "last": NOW}
+    s = lambda st: stories.score(st, NOW, set(), tiers=tiers)
+    assert s(world) == pytest.approx(s(market) * stories.WORLD_WEIGHT) and s(listed) == pytest.approx(s(market))
+    assert stories.score(world, NOW, set()) == stories.score(market, NOW, set())      # untouched when no tiers are given
+
+
+def test_sec_feed_sends_the_sec_agent_or_refuses(monkeypatch):
+    seen = {}
+
+    def handler(request):
+        seen["ua"] = request.headers.get("user-agent")
+        return httpx.Response(200, text="<rss><channel></channel></rss>")
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+            return await news.fetch_feed(c, {"name": "SEC press releases", "url": "https://www.sec.gov/news/pressreleases.rss", "sec": True}, {})
+
+    monkeypatch.setenv("SEC_USER_AGENT", "blackumber test@example.com")
+    assert asyncio.run(go()) == [] and seen["ua"] == "blackumber test@example.com"
+    monkeypatch.delenv("SEC_USER_AGENT")
+    with pytest.raises(RuntimeError):
+        asyncio.run(go())
