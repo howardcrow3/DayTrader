@@ -9,16 +9,23 @@ import time
 from pathlib import Path
 
 from fastapi import Request, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import net
 from .config import database_path, load_config, load_env
 from .db import Store
+from .intel import Intel, extra_symbols
 from .refresh import Refresher, market_session
 from .sources import fred, tiingo, yahoo
+from .sources.gauges import NOISE_ITEMS as NOISE
 
 STATIC = Path(__file__).parent / "static"
+WELCOME = Path(__file__).parent / "welcome.html"
+
+
+def render_welcome(proxy_prefix: str = "/oauth2", redirect: str = "/") -> str:
+    return WELCOME.read_text().replace("{{.ProxyPrefix}}", proxy_prefix).replace("{{.Redirect}}", redirect)
 log = logging.getLogger("dashboard")
 
 
@@ -27,25 +34,32 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
     cfg = cfg or load_config()
     store = store or Store(database_path(cfg))
     refresher = Refresher(cfg, store)
+    intel = Intel(cfg, store)
     chart_cache: dict[tuple[str, str], tuple[float, dict]] = {}
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        task = asyncio.create_task(refresher.run_forever()) if background else None
+        tasks = [asyncio.create_task(refresher.run_forever()), asyncio.create_task(intel.run_forever())] if background else []
         yield
-        if task:
+        for task in tasks:
             task.cancel()
 
     app = FastAPI(title="Daytrader dashboard", lifespan=lifespan)
     app.state.store = store
     app.state.refresher = refresher
+    app.state.intel = intel
 
     def with_fallback(quotes: dict, symbol: str) -> dict | None:
         q = quotes.get(symbol)
         if q and not q.get("stale"):
             return q
         fb = store.get("market_fallback", {}).get(symbol)
-        return fb or q
+        if fb or q:
+            return fb or q
+        # Nothing free quotes this index or future from a server: show the fund that tracks it, and say so.
+        market = next((m for m in cfg["markets"] if m["symbol"] == symbol), None)
+        via = quotes.get(market["proxy"]) if market and market.get("proxy") else None
+        return {**via, "symbol": symbol, "proxy": market["proxy"]} if via and not via.get("stale") else None
 
     @app.get("/api/overview")
     def overview():
@@ -169,6 +183,45 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         except KeyError as e:
             raise HTTPException(404, "unknown channel") from e
 
+    @app.get("/api/intel")
+    def intel_all():
+        """Every market-intelligence gauge in one call, each with the age of its data."""
+        quotes = store.get("quotes", {})
+        names = ["curve", "stress", "debt", "fx", "rates", "commodities", "crypto", "crypto_fng", "cot", "aaii",
+                 "regime", "fear_greed", "filings", "earnings", "predictions"]
+        out = {n: intel.data(n) for n in names}
+        if out["commodities"]:
+            for row in out["commodities"]["rows"]:
+                row["quote"] = quotes.get(row["etf"]) if row.get("etf") else None
+        out["btc_etfs"] = [{"symbol": s, "quote": quotes.get(s)} for s in (cfg.get("intel", {}).get("btc_etfs") or [])
+                           or [s for s in extra_symbols(cfg) if s in ("IBIT", "FBTC", "GBTC", "ARKB", "BITB")]]
+        watch = set(cfg["quotes"].get("watchlist", [])) | {t["symbol"] for t in store.get("trending", [])}
+        if out["filings"]:
+            keep = [f for f in out["filings"] if f.get("high") or f.get("symbol") in watch or set(f["items"]) - NOISE]
+            out["filings"] = [{**f, "watched": f.get("symbol") in watch} for f in keep[:80]]
+        if out["earnings"]:
+            for e in out["earnings"]:
+                e["watched"] = e["symbol"] in watch
+        now = time.time()
+        out["ages"] = {n: (now - m["at"]) if m.get("at") else None for n, m in intel.meta.items()}
+        out["states"] = {j["name"]: j["state"] for j in intel.health()["jobs"]}
+        return out
+
+    @app.get("/api/health")
+    def health():
+        """Freshness of every dataset, which hosts answer from this server, and memory and disk."""
+        h = intel.health(str(database_path(cfg)))
+        h["core"] = store.get("status", {})
+        return h
+
+    @app.post("/api/intel/refresh/{name}")
+    async def intel_refresh(name: str):
+        job = next((j for j in intel.jobs if j.name == name), None)
+        if not job:
+            raise HTTPException(404, "unknown job")
+        await intel.run(job)
+        return intel.meta.get(name, {})
+
     @app.get("/api/me")
     def me(request: Request):
         """Who is signed in. oauth2-proxy (the Google login in front of the hosted site) adds this header;
@@ -184,6 +237,12 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
     @app.get("/")
     def index():
         return FileResponse(STATIC / "index.html")
+
+    @app.get("/welcome", response_class=HTMLResponse)
+    def welcome():
+        """The pre-sign-in page. On the hosted site oauth2-proxy shows it to anyone not signed in; this route
+        is a local preview, with the template's two fields filled in the way oauth2-proxy fills them."""
+        return render_welcome()
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app

@@ -5,7 +5,9 @@ import { api } from "./api";
 import { Calendar } from "./components/Calendar";
 import { Detail } from "./components/Detail";
 import { Economy } from "./components/Economy";
+import { Health } from "./components/Health";
 import { Insiders } from "./components/Insiders";
+import { CryptoPanel, Events, Mood, Positioning, Rates, WorldMoney } from "./components/Intel";
 import { Live } from "./components/Live";
 import { Markets } from "./components/Markets";
 import { Panel } from "./components/Panel";
@@ -16,7 +18,7 @@ import { DetailContext, type DetailTarget } from "./detail";
 import { ago } from "./format";
 
 const Grid = WidthProvider(Responsive);
-const LAYOUT_KEY = "daytrader.layout.v3";
+const LAYOUT_KEY = "daytrader.layout.v4";
 const BREAKPOINTS = { lg: 1400, md: 1000, sm: 700, xs: 0 };
 const COLS = { lg: 12, md: 8, sm: 6, xs: 1 };
 
@@ -25,13 +27,13 @@ const box = (b: Box[]): Layout[] => b.map(([i, x, y, w, h]) => ({ i, x, y, w, h,
 
 /** Layout A, "Trading desk": markets strip, then live+sectors | stocks | stories, then economy + calendar. */
 const DEFAULTS: Layouts = {
-  lg: box([["markets", 0, 0, 12, 4], ["live", 0, 4, 4, 9], ["sectors", 0, 13, 4, 7], ["stocks", 4, 4, 4, 16], ["stories", 8, 4, 4, 16], ["economy", 0, 20, 8, 9], ["calendar", 8, 20, 4, 9], ["insiders", 0, 29, 12, 11]]),
-  md: box([["markets", 0, 0, 8, 8], ["live", 0, 8, 4, 9], ["sectors", 4, 8, 4, 9], ["stories", 0, 17, 4, 16], ["stocks", 4, 17, 4, 16], ["economy", 0, 33, 8, 11], ["insiders", 0, 44, 8, 12], ["calendar", 0, 56, 8, 8]]),
-  sm: box([["markets", 0, 0, 6, 10], ["live", 0, 10, 6, 10], ["stories", 0, 20, 6, 16], ["stocks", 0, 36, 6, 14], ["sectors", 0, 50, 6, 8], ["economy", 0, 58, 6, 14], ["insiders", 0, 72, 6, 13], ["calendar", 0, 85, 6, 9]]),
-  xs: box([["markets", 0, 0, 1, 14], ["live", 0, 14, 1, 8], ["stories", 0, 22, 1, 16], ["stocks", 0, 38, 1, 14], ["sectors", 0, 52, 1, 9], ["economy", 0, 61, 1, 22], ["calendar", 0, 83, 1, 10], ["insiders", 0, 93, 1, 14]]),
+  lg: box([["markets", 0, 0, 12, 4], ["live", 0, 4, 4, 9], ["sectors", 0, 13, 4, 7], ["stocks", 4, 4, 4, 16], ["stories", 8, 4, 4, 16], ["economy", 0, 20, 8, 9], ["calendar", 8, 20, 4, 9], ["insiders", 0, 29, 12, 11], ["mood", 0, 40, 4, 12], ["rates", 4, 40, 4, 12], ["events", 8, 40, 4, 12], ["worldmoney", 0, 52, 4, 11], ["crypto", 4, 52, 4, 11], ["positioning", 8, 52, 4, 11]]),
+  md: box([["markets", 0, 0, 8, 8], ["live", 0, 8, 4, 9], ["sectors", 4, 8, 4, 9], ["stories", 0, 17, 4, 16], ["stocks", 4, 17, 4, 16], ["economy", 0, 33, 8, 11], ["insiders", 0, 44, 8, 12], ["calendar", 0, 56, 8, 8], ["mood", 0, 64, 4, 12], ["rates", 4, 64, 4, 12], ["events", 0, 76, 4, 12], ["worldmoney", 4, 76, 4, 12], ["crypto", 0, 88, 4, 11], ["positioning", 4, 88, 4, 11]]),
+  sm: box([["markets", 0, 0, 6, 10], ["live", 0, 10, 6, 10], ["stories", 0, 20, 6, 16], ["stocks", 0, 36, 6, 14], ["sectors", 0, 50, 6, 8], ["economy", 0, 58, 6, 14], ["insiders", 0, 72, 6, 13], ["calendar", 0, 85, 6, 9], ["mood", 0, 94, 6, 12], ["rates", 0, 106, 6, 12], ["events", 0, 118, 6, 12], ["worldmoney", 0, 130, 6, 11], ["crypto", 0, 141, 6, 11], ["positioning", 0, 152, 6, 11]]),
+  xs: box([["markets", 0, 0, 1, 14], ["live", 0, 14, 1, 8], ["stories", 0, 22, 1, 16], ["stocks", 0, 38, 1, 14], ["sectors", 0, 52, 1, 9], ["economy", 0, 61, 1, 22], ["calendar", 0, 83, 1, 10], ["insiders", 0, 93, 1, 14], ["mood", 0, 107, 1, 12], ["rates", 0, 119, 1, 12], ["events", 0, 131, 1, 12], ["worldmoney", 0, 143, 1, 11], ["crypto", 0, 154, 1, 11], ["positioning", 0, 165, 1, 11]]),
 };
 
-const PHONE_ORDER = ["markets", "live", "stories", "stocks", "insiders", "sectors", "economy", "calendar"];
+const PHONE_ORDER = ["markets", "live", "stories", "stocks", "mood", "insiders", "sectors", "events", "rates", "economy", "worldmoney", "crypto", "positioning", "calendar"];
 
 function loadLayouts(): Layouts {
   try {
@@ -63,7 +65,9 @@ const SESSION = { regular: ["Market open", "up"], extended: ["Extended hours", "
 
 export function App() {
   const { data, error, dataUpdatedAt } = useQuery({ queryKey: ["overview"], queryFn: api.overview, refetchInterval: 30_000 });
+  const { data: intel } = useQuery({ queryKey: ["intel"], queryFn: api.intel, refetchInterval: 60_000 });
   const [detail, setDetail] = useState<DetailTarget | null>(null);
+  const [health, setHealth] = useState(false);
   const [query, setQuery] = useState("");
   const [layouts, setLayouts] = useState<Layouts>(loadLayouts);
   const now = useClock();
@@ -94,7 +98,14 @@ export function App() {
     <div key="economy"><Panel title="Economy"><Economy items={data?.macro ?? []} /></Panel></div>,
     <div key="insiders"><Insiders items={data?.insiders ?? []} status={data?.status ?? {}} /></div>,
     <div key="calendar"><Panel title="Calendar"><Calendar events={data?.calendar ?? []} /></Panel></div>,
+    <div key="mood"><Mood data={intel} /></div>,
+    <div key="rates"><Rates data={intel} /></div>,
+    <div key="events"><Events data={intel} /></div>,
+    <div key="worldmoney"><WorldMoney data={intel} /></div>,
+    <div key="crypto"><CryptoPanel data={intel} /></div>,
+    <div key="positioning"><Positioning data={intel} /></div>,
   ];
+  const unwell = Object.entries(intel?.states ?? {}).filter(([, st]) => st === "failing" || st === "stale").length;
 
   return (
     <DetailContext.Provider value={setDetail}>
@@ -109,6 +120,9 @@ export function App() {
           {error ? <span className="down">Server unreachable</span>
             : failing.length ? <span className="warn" title={failing.map((k) => `${k}: ${data?.status[k].error ?? ""}`).join("\n")}>⚠ {failing.join(", ")} failing</span>
             : data ? <span className="muted">Updated {ago(dataUpdatedAt / 1000)}</span> : <span className="muted">Loading…</span>}
+          <button className={`ghost ${unwell ? "warn" : ""}`} onClick={() => setHealth(true)} title="Freshness of every data source, and the server's memory and disk">
+            Data health{unwell ? ` · ${unwell}` : ""}
+          </button>
           {!narrow && <button className="ghost" onClick={reset} title="Put the panels back where they started">Reset layout</button>}
           <Account />
         </div>
@@ -120,6 +134,7 @@ export function App() {
         </Grid>
       )}
       {detail && <Detail target={detail} overview={data} onClose={close} />}
+      {health && <Health onClose={() => setHealth(false)} />}
     </DetailContext.Provider>
   );
 }

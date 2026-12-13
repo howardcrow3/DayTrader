@@ -32,7 +32,7 @@ fred = "SP500"
 [[markets]]
 label = "S&P futures"
 symbol = "ES=F"
-proxy = "SPY"         # ETF used for the chart when Yahoo is unavailable
+proxy = "SPY"         # ETF shown on the tile and chart when Yahoo is unavailable
 
 [[markets]]
 label = "Nasdaq"
@@ -324,7 +324,7 @@ max_summaries_per_run = 8
 # iCalendar feeds of official release schedules.
 ics_feeds = [
   # fallback: a saved copy used when the site refuses the request (BLS blocks cloud servers).
-  # Refresh it once a year: curl -o data_static/bls.ics https://www.bls.gov/schedule/news_release/bls.ics
+  # The saved copy covers through June 2027 (transcribed from bls.gov/schedule); extend it when BLS posts later months.
   { name = "BLS", url = "https://www.bls.gov/schedule/news_release/bls.ics", fallback = "data_static/bls.ics" },
 ]
 # Only BLS releases whose title contains one of these are shown (empty list = all).
@@ -356,6 +356,7 @@ feed_pages = 5                # 100 filings a page from EDGAR's latest-filings f
 max_filings_per_run = 300
 sec_requests_per_second = 5   # the SEC allows 10
 # Congress: needs FMP_API_KEY in .env.
+congress_min_amount = 50000   # show trades whose reported range is above this
 congress_pages = 1            # 100 rows per chamber per run
 congress_cluster_days = 30
 congress_keep_days = 90
