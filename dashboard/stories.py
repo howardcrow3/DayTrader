@@ -106,11 +106,20 @@ def _cos(a: dict, b: dict) -> float:
     return sum(x * b.get(t, 0.0) for t, x in a.items())
 
 
-def _overlap(ents: set[str], story_ents) -> float:
-    """Bonus for shared tickers/topics (strong) and shared names (weaker), capped."""
-    shared = ents & set(story_ents)
+def _overlap(ents: set[str], story_ents, size: int = 1) -> float:
+    """Bonus for shared tickers/topics (strong) and shared names (weaker), capped.
+
+    Only what a good part of the story's articles share counts. Seen live with 28 feeds: a story that had
+    grown to a dozen articles carried every name any of them used, so anything mentioning Trump and the
+    Fed joined it, and a G20 story ended up holding chip curbs, Ukraine and a Vietnam trade deal.
+    """
+    need = max(1, math.ceil(size / 3))
+    shared = {e for e in ents if story_ents.get(e, 0) >= need}
     strong = sum(1 for e in shared if e[0] in "$#")
     return min(0.15 * strong + 0.08 * (len(shared) - strong), 0.3)
+
+
+MIN_WORDS = 0.05   # shared names alone never join articles whose words have next to nothing in common; a shared stock needs less
 
 
 def group(articles: list[dict], companies: dict | None = None, threshold: float = 0.18,
@@ -127,16 +136,21 @@ def group(articles: list[dict], companies: dict | None = None, threshold: float 
     docs = [tokens(f"{a['title']} {a['title']} {a.get('summary', '')}") for a in arts]
     vecs = _tfidf(docs)
     stories: list[dict] = []
-    for a, v in zip(arts, vecs):
-        ents = entities(a["title"], a.get("summary", ""), a.get("tickers", []), companies)
-        a["_entities"] = sorted(ents)
+    all_ents = [entities(a["title"], a.get("summary", ""), a.get("tickers", []), companies) for a in arts]
+    seen = Counter(e for ents in all_ents for e in ents)
+    everywhere = {e for e, n in seen.items() if n > max(8, 0.04 * len(arts))}    # in the news all day: tells no two stories apart
+    for a, v, found in zip(arts, vecs, all_ents):
+        a["_entities"] = sorted(found)
+        ents = found - everywhere
         best, best_sim = None, 0.0
         for s in stories:
             if a["published"] - s["last"] > window_h * 3600:
                 continue
             cos = _cos(v, s["centroid"])
-            sim = cos + _overlap(ents, s["entities"])
-            if (cos >= strong or (sim >= threshold and cos > 0.02)) and sim > best_sim:
+            sim = cos + _overlap(ents, s["entities"], len(s["articles"]))
+            need = max(1, math.ceil(len(s["articles"]) / 3))
+            same_stock = any(e[0] == "$" and s["entities"].get(e, 0) >= need for e in ents)
+            if (cos >= strong or (sim >= threshold and cos > (0.02 if same_stock else MIN_WORDS))) and sim > best_sim:
                 best, best_sim = s, sim
         if best is None:
             best = {"id": a["id"], "articles": [], "centroid": {}, "entities": Counter(), "last": a["published"]}
@@ -215,6 +229,8 @@ def story_tickers(story: dict, limit: int = 6) -> list[str]:
         else:
             ordinary += 1
             strong.update(named)
+    if ordinary >= 4:   # in a big story one passing mention does not make it a story about that stock
+        strong = Counter({t: n for t, n in strong.items() if n >= 2})
     for t, n in weak.items():
         if t in strong or not ordinary:
             strong[t] += n

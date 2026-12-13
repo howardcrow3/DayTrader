@@ -163,3 +163,36 @@ def test_risk_drops_the_surge_while_new_feeds_settle(tmp_path):
     store.put("news_feeds", {"sig": "x", "at": NOW - 3600, "new_install": True})
     assert not signals.feeds_settling(store, NOW)
     assert "AZN" in stories.story_tickers(stories.group([_art("CNBC", "AstraZeneca nears $10 billion deal for Rhythm")])[0])
+
+
+def test_a_big_story_does_not_swallow_its_neighbours():
+    """Seen live: a G20 story grew to twelve loosely related articles and carried NVDA from one of them."""
+    def a(i, source, title, summary="", mins=0):
+        return {"id": f"g{i}", "source": source, "title": title, "summary": summary, "link": "", "published": NOW - 3600 + mins * 60,
+                "topics": ["World"], "tickers": []}
+    g20 = [a(1, "Bloomberg", "G20 Summit Faces Low Expectations for Progress", "Leaders gather in Miami for the G20 summit hosted by Trump."),
+           a(2, "Deutsche Welle", "Merz voices low expectations for G20 summit", "The German chancellor expects little from the G20 summit.", 5),
+           a(3, "France 24", "Trump to host G20 summit in Florida", "The G20 summit opens in Miami with low expectations.", 10),
+           a(4, "Financial Times", "'Listen to Trump, smile, leave': leaders brace for G20 summit", "Expectations are low for the G20 summit.", 15)]
+    others = [a(5, "Bloomberg", "Burns warns chip curbs could trigger China retaliation", "Export curbs on Nvidia chips may prompt Beijing to respond, Trump adviser says.", 20),
+              a(6, "CNBC", "Trump urges Zelenskyy to accept peace terms", "Trump pressed Ukraine's leader on a ceasefire.", 25),
+              a(7, "CNBC", "Trump to sign Vietnam trade deal and meet Xi", "A trade deal with Vietnam is due to be signed.", 30),
+              a(8, "New York Times World", "Rare earth shortages loom over Trump-Xi meeting", "China's rare earth limits worry manufacturers.", 35)]
+    filler = [a(20 + i, "NPR News", f"Trump comments on topic number {i} today", f"Unrelated item {i} mentioning Trump.", 40 + i) for i in range(12)]
+    groups = stories.group(g20 + others + filler)
+    big = next(g for g in groups if any(x["id"] == "g1" for x in g["articles"]))
+    assert {x["id"] for x in big["articles"]} == {"g1", "g2", "g3", "g4"}
+    assert stories.story_tickers(big) == []
+
+
+def test_one_passing_mention_in_a_big_story_is_not_its_ticker():
+    arts = [_art("CNBC", f"Fed outlook piece {i}") for i in range(4)] + [_art("Bloomberg", "Mastercard's Meyer sees growth", ["MA"])]
+    assert stories.story_tickers({"articles": arts}) == []
+    arts.append(_art("Reuters", "Mastercard economist upbeat", ["MA"]))
+    assert stories.story_tickers({"articles": arts}) == ["MA"]
+
+
+def test_kinds_for_world_headlines_seen_live():
+    assert newsintel.classify("Iran claims three oil tankers hit mines and caught fire in the Strait of Hormuz") == "Conflict"
+    assert newsintel.classify("Oil tankers reroute around the Cape") == "Energy"
+    assert newsintel.classify("Pope Leo XIV appoints 7 new cardinals in first papal picks") is None
