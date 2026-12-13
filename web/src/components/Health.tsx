@@ -68,7 +68,7 @@ export function Health({ onClose }: { onClose: () => void }) {
                     ...probe.filter((p) => p.phase === ph).map((p) => (
                       <tr key={p.name}><td><strong>{p.name}</strong> <span className="small muted">{p.host}</span>{p.error && <div className="small muted clamp">{p.error}</div>}</td>
                         <td className={`nowrap ${p.ok ? "up" : "down"}`}>{p.ok ? "Reachable" : "Refused"}</td>
-                        <td className="nowrap small muted num">{p.status ?? "no answer"}</td><td className="r small muted num">{p.ms} ms</td></tr>)),
+                        <td className="nowrap small muted num" title={p.error ?? ""}>{p.status ?? "no answer"}{p.ok ? "" : p.status ? " · gated" : ""}</td><td className="r small muted num">{p.ms} ms</td></tr>)),
                   ])}</tbody>
                 </table>
               </>

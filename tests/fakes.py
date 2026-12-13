@@ -229,15 +229,6 @@ def kalshi_json(cursor: str | None) -> dict:
     return {"events": [event(*e) for e in KALSHI[3:]] + [event(*KALSHI[0])], "cursor": ""}
 
 
-def stooq_csv(symbol: str) -> str:
-    if symbol not in ("es.f", "^rut", "dx.f"):
-        return "No data"
-    base = {"es.f": 6100.0, "^rut": 2350.0, "dx.f": 106.0}[symbol]
-    rows = [f"{d.isoformat()},{base},{base * 1.01:.2f},{base * 0.99:.2f},{_wave(i, base, 0.001, 0.004, 9):.2f},1000"
-            for i, d in enumerate(_weekdays(9))]
-    return "Date,Open,High,Low,Close,Volume\n" + "\n".join(rows) + "\n"
-
-
 def tiingo_daily(symbol: str) -> list:
     n = sum(map(ord, symbol))
     return [{"date": d.isoformat(), "close": _wave(i + n, 80 + n % 90, 0.001 * (1 if n % 3 else -1), 0.03, 45),
@@ -279,7 +270,7 @@ def handler(request: httpx.Request) -> httpx.Response:
     if host == "external-api.kalshi.com":
         return httpx.Response(200, json=kalshi_json(q.get("cursor")))
     if host == "stooq.com":
-        return httpx.Response(200, text=stooq_csv(q.get("s", "")))
+        return httpx.Response(200, html="<html><body>Verify you are human</body></html>")  # gated since 2026
     if host == "www.sec.gov" and "browse-edgar" in path:
         return httpx.Response(200, text=filings_atom())
     if host == "finnhub.io":

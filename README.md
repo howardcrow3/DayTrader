@@ -55,6 +55,7 @@ summarized again when new articles join it.
   Modeling Prep, which turns the official House Clerk PDFs and Senate eFD pages
   into rows with the filing link. Needs `FMP_API_KEY`; about 24 calls a day.
   Members have up to 45 days to report, so these are disclosures, not live trades.
+  Only trades reported above $50K are shown (`congress_min_amount`).
 - **Score (0-100).** Size, who bought (CEO/CFO beats a director), several
   insiders or members buying the same stock, a member whose committee oversees
   the company's sector, insiders and Congress buying the same name, and whether
@@ -91,7 +92,7 @@ key, with a "Run now" button, plus the server's memory, swap and disk, and a onc
 check of which data hosts answer from this machine (including hosts planned for later).
 
 Sources, all free: FRED, US Treasury fiscal data, ECB reference rates, CFTC public
-reporting, AAII, CoinGecko, mempool.space, alternative.me, Polymarket, Kalshi, Stooq, SEC EDGAR
+reporting, AAII, CoinGecko, mempool.space, alternative.me, Polymarket, Kalshi, SEC EDGAR
 (`SEC_USER_AGENT`), Finnhub (`FINNHUB_API_KEY`, earnings only) and Tiingo for the funds
 behind gold, silver, copper and the Bitcoin funds (about a dozen extra symbols against
 the monthly Tiingo allowance). Override the lists under `[intel]` in `config.toml`:

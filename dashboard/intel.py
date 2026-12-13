@@ -334,11 +334,15 @@ def build_fear_greed(*, vix: list[float], spx: list[float], hy: list[float], nfc
 # --- host reachability probe ------------------------------------------------------------
 # Hosts the dashboard uses now, or plans to use for the map and news phases. The probe runs on
 # the server, because cloud hosts are refused by some sites that answer a home connection.
+# An optional fourth item tunes one check: `plain` sends a plain client user agent (FRED and some
+# government hosts stall browser-like ones), `sec` sends SEC_USER_AGENT, `timeout` overrides 20 s,
+# and `expect` is text the body must contain (some sites answer 200 with a "verify you are human" page).
 PROBE = [
-    ("FRED", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS10&cosd=2026-01-01", "now"),
+    ("FRED", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS10&cosd=2026-01-01", "now",
+     {"plain": True, "timeout": 75, "expect": "DGS10"}),
     ("Tiingo", "https://api.tiingo.com/api/test", "now"),
-    ("SEC EDGAR", "https://www.sec.gov/files/company_tickers.json", "now"),
-    ("Polymarket data", "https://data-api.polymarket.com/", "now"),
+    ("SEC EDGAR", "https://www.sec.gov/files/company_tickers.json", "now", {"sec": True}),
+    ("Polymarket data", "https://data-api.polymarket.com/v2/trades?limit=1", "now"),
     ("Treasury fiscal data", gauges.DEBT_URL + "?page[size]=1", "markets"),
     ("CoinGecko", gauges.COINGECKO + "/ping", "markets"),
     ("mempool.space", "https://mempool.space/api/v1/mining/hashrate/1m", "markets"),
@@ -349,7 +353,7 @@ PROBE = [
     ("CNN fear and greed", "https://production.dataviz.cnn.io/index/fearandgreed/graphdata", "markets"),
     ("Polymarket events", gauges.GAMMA_EVENTS + "?limit=1", "markets"),
     ("Kalshi", gauges.KALSHI + "/events?limit=1", "markets"),
-    ("Stooq", gauges.STOOQ_DAILY + "?s=es.f&i=d", "now"),
+    ("Stooq", gauges.STOOQ_DAILY + "?s=es.f&i=d", "markets", {"expect": "Date,Open"}),
     ("Finnhub", "https://finnhub.io/api/v1/calendar/earnings", "markets"),
     ("Yahoo Finance", "https://query1.finance.yahoo.com/v8/finance/chart/SPY?range=1d&interval=1h", "markets"),
     ("BIS", "https://stats.bis.org/api/v2/structure/dataflow/BIS/WS_CBPOL/1.0", "markets"),
@@ -357,7 +361,7 @@ PROBE = [
     ("GDACS", "https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP", "map"),
     ("NASA EONET", "https://eonet.gsfc.nasa.gov/api/v3/events?limit=1", "map"),
     ("NASA FIRMS", "https://firms.modaps.eosdis.nasa.gov/api/", "map"),
-    ("NWS alerts", "https://api.weather.gov/alerts/active?limit=1", "map"),
+    ("NWS alerts", "https://api.weather.gov/alerts/active?status=actual&severity=Extreme", "map", {"plain": True}),
     ("UCDP", "https://ucdpapi.pcr.uu.se/api/gedevents/24.1?pagesize=1", "map"),
     ("Cloudflare Radar", "https://api.cloudflare.com/client/v4/radar/annotations/outages?limit=1", "map"),
     ("adsb.lol", "https://api.adsb.lol/v2/mil", "map"),
@@ -370,20 +374,29 @@ PROBE = [
 ]
 
 
-async def probe_one(client, name: str, url: str, phase: str) -> dict:
+async def probe_one(client, name: str, url: str, phase: str, opts: dict | None = None) -> dict:
+    opts = opts or {}
     t0 = time.time()
     row = {"name": name, "host": re.sub(r"^https?://([^/]+).*", r"\1", url), "phase": phase}
+    headers = dict(gauges.PLAIN_UA) if opts.get("plain") else {}
+    if opts.get("sec"):
+        if not os.environ.get("SEC_USER_AGENT"):
+            return {**row, "status": None, "ok": False, "ms": 0, "error": "SEC_USER_AGENT is not set, and the SEC refuses requests without it"}
+        headers["User-Agent"] = os.environ["SEC_USER_AGENT"]
     try:
-        async with client.stream("GET", url) as r:  # headers and the first bytes are enough; never hold a big body
-            size = 0
+        # headers and the first bytes are enough; never hold a big body
+        async with client.stream("GET", url, headers=headers or None, timeout=opts.get("timeout", 20)) as r:
+            head = b""
             async for chunk in r.aiter_bytes():
-                size += len(chunk)
-                if size > 20_000:
+                head += chunk
+                if len(head) > 20_000:
                     break
             # 401/403 with a JSON body usually means "reachable, key needed"; a block page is HTML.
             kind = r.headers.get("content-type", "")
             reachable = r.status_code < 400 or (r.status_code in (400, 401, 404, 422) and "html" not in kind)
             row.update(status=r.status_code, ok=reachable, ms=round((time.time() - t0) * 1000))
+            if reachable and opts.get("expect") and opts["expect"].encode() not in head:
+                row.update(ok=False, error="answered, but with a page instead of data (the site gates automated requests)")
     except Exception as e:  # noqa: BLE001
         row.update(status=None, ok=False, ms=round((time.time() - t0) * 1000), error=f"{type(e).__name__}: {e}"[:160])
     return row
@@ -569,8 +582,8 @@ class Intel:
     async def job_probe(self) -> dict:
         rows = []
         async with net.client(timeout=20) as c:
-            for name, url, phase in PROBE:
-                rows.append(await probe_one(c, name, url, phase))
+            for entry in PROBE:
+                rows.append(await probe_one(c, *entry))
         return {"at": time.time(), "rows": rows}
 
     async def job_curve(self) -> dict:
@@ -773,4 +786,6 @@ def extra_symbols(cfg: dict) -> list[str]:
     """ETF tickers the gauges want in the regular quote refresh."""
     icfg = cfg.get("intel", {})
     etfs = [i["etf"] for i in (icfg.get("commodities") or DEFAULT_COMMODITIES) if i.get("etf")]
-    return list(dict.fromkeys(etfs + (icfg.get("btc_etfs") or DEFAULT_BTC_ETFS)))
+    # Strip tiles with no FRED series (futures, Russell 2000, dollar index, gold) ride on the fund that tracks them.
+    proxies = [m["proxy"] for m in cfg.get("markets", []) if m.get("proxy") and not m.get("fred")]
+    return list(dict.fromkeys(proxies + etfs + (icfg.get("btc_etfs") or DEFAULT_BTC_ETFS)))

@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from . import net
 from .db import Store
 from . import insiders, intel, stories
-from .sources import alpaca, calendar, gauges, tiingo, congress, fred, live, news, polymarket, sec, trending, yahoo
+from .sources import alpaca, calendar, tiingo, congress, fred, live, news, polymarket, sec, trending, yahoo
 
 log = logging.getLogger("dashboard.refresh")
 ET = ZoneInfo("America/New_York")
@@ -36,6 +36,11 @@ def market_session(now: dt.datetime | None = None) -> str:
     if 4 * 60 <= minutes < 20 * 60:
         return "extended"
     return "closed"
+
+
+def congress_over(trades: list[dict], minimum: float) -> list[dict]:
+    """Trades whose reported range starts above `minimum` ($50,001 - $100,000 counts as over $50K)."""
+    return [t for t in trades if (t.get("amount_low") or 0) > minimum]
 
 
 class Refresher:
@@ -123,22 +128,25 @@ class Refresher:
             if sym in old and sym not in quotes:
                 quotes[sym] = {**old[sym], "stale": True}
         self.store.put("quotes", quotes)
+        # A strip symbol Yahoo refused is not a fault when FRED already fills its tile: report it as covered.
+        fallback = self.store.get("market_fallback", {})
+        covered = sorted(s for s in errors if s in fallback)
         if errors and len(errors) >= len(set(yahoo_syms + stock_syms)):
             self._fail("quotes", f"all quote requests failed, e.g. {next(iter(errors.values()))}")
         else:
-            self._ok("quotes", count=len(quotes), errors=errors)
+            self._ok("quotes", count=len(quotes), errors={s: e for s, e in errors.items() if s not in covered}, covered=covered)
 
-    # market fallback from FRED, or Stooq where FRED has no series (end of day) ----------------------------------
+    # market fallback from FRED (end of day) ----------------------------------
     async def refresh_market_fallback(self) -> None:
         start = (dt.date.today() - dt.timedelta(days=MARKET_FRED_START_DAYS)).isoformat()
         out = {}
         async with net.client(timeout=90) as c:  # FRED can take 10-20s from cloud servers
             for m in self.cfg["markets"]:
-                source = "fred" if m.get("fred") else "stooq" if m.get("stooq") else None
+                source = "fred" if m.get("fred") else None
                 if not source:
                     continue
                 try:
-                    obs = await (fred.fetch_series(c, m["fred"], start) if source == "fred" else gauges.fetch_stooq(c, m["stooq"]))
+                    obs = await fred.fetch_series(c, m["fred"], start)
                     if len(obs) >= 2:
                         (d0, prev), (d1, last) = obs[-2], obs[-1]
                         out[m["symbol"]] = {
@@ -247,7 +255,7 @@ class Refresher:
         buys = insiders.score_insiders(self.store.get("form4_buys", []), news_t, icfg.get("cluster_days", 14))
         strong_buys = {b["symbol"] for b in buys if b["score"] >= icfg.get("min_score", 50)}
         trades = insiders.score_congress(
-            self.store.get("congress_trades", []), self.store.get("committees", {}), self.store.get("sectors", {}),
+            congress_over(self.store.get("congress_trades", []), icfg.get("congress_min_amount", 50_000)), self.store.get("committees", {}), self.store.get("sectors", {}),
             icfg.get("committee_sectors", {}), strong_buys, news_t, icfg.get("congress_cluster_days", 30))
         items = insiders.feed(buys, trades + self.store.get("whale_alerts", []), icfg.get("min_score", 50), icfg.get("max_items", 80))
         self.store.put("insiders", items)
