@@ -14,10 +14,15 @@ before the next one starts. Later files win when a (symbol, date) repeats.
 from __future__ import annotations
 
 import datetime as dt
+import io
 import logging
 import time
 
+import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 
 from .sources import alpaca_bars, dolthub, sec_form345, tiingo_daily
 from .store import Store
@@ -104,21 +109,50 @@ def update_recent(store: Store, client: alpaca_bars.Client, days: int = 10, toda
     return len(fresh)
 
 
+def _read_part(store: Store, key: str, columns: list[str] | None, wanted: list[str] | None,
+               dates: bool = False) -> pd.DataFrame | None:
+    """One stored part, filtered by symbol inside pyarrow so unwanted rows never reach pandas.
+
+    dates=True turns the date strings into datetime64 in arrow (8 bytes a row
+    instead of a Python string each).
+    """
+    raw = store.get_bytes(key)
+    if raw is None:
+        return None
+    filters = [("symbol", "in", wanted)] if wanted is not None else None
+    table = pq.read_table(io.BytesIO(raw), columns=columns, filters=filters, use_threads=False)
+    del raw
+    if dates and "date" in table.column_names:
+        i = table.column_names.index("date")
+        table = table.set_column(i, "date", pc.strptime(table.column("date").cast(pa.string()),
+                                                        format="%Y-%m-%d", unit="s"))
+    df = table.replace_schema_metadata(None).to_pandas()  # no stored pandas dtypes: keep arrow's conversions
+    del table
+    if "symbol" in df.columns and df["symbol"].dtype != "category":
+        df["symbol"] = df["symbol"].astype("category")
+    return df
+
+
 def read_bars(store: Store, years: range, symbols: list[str] | None,
-              columns: list[str] | None = None) -> pd.DataFrame:
+              columns: list[str] | None = None, dates: bool = False) -> pd.DataFrame:
     """One part at a time, filtered as it is read; later parts win on repeats."""
     parts = []
-    wanted = set(symbols) if symbols is not None else None
+    wanted = sorted(set(symbols)) if symbols is not None else None
+    if wanted is not None and not wanted:
+        return pd.DataFrame(columns=columns or alpaca_bars.COLUMNS)
     for year in years:
         for key in sorted(bar_keys(store, year)):
-            df = store.get_frame(key, columns)
-            if df is None:
-                continue
-            df["symbol"] = df["symbol"].astype(str)
-            parts.append(df if wanted is None else df[df["symbol"].isin(wanted)])
+            df = _read_part(store, key, columns, wanted, dates)
+            if df is not None and len(df):
+                parts.append(df)
     if not parts:
         return pd.DataFrame(columns=columns or alpaca_bars.COLUMNS)
+    if "symbol" in parts[0].columns:  # one shared category list, so concat keeps codes instead of strings
+        cats = pd.api.types.union_categoricals([p["symbol"] for p in parts], ignore_order=True).categories
+        for p in parts:
+            p["symbol"] = p["symbol"].cat.set_categories(cats)
     out = pd.concat(parts, ignore_index=True)
+    del parts
     if "date" in out.columns:
         out = out.drop_duplicates(["symbol", "date"], keep="last")
     return out
@@ -131,7 +165,15 @@ def stored_years(store: Store) -> range:
 
 
 def alpaca_symbols(store: Store) -> set[str]:
-    return set(read_bars(store, stored_years(store), None, ["symbol"])["symbol"].unique())
+    """Every symbol with stored bars, gathered part by part (never all rows at once)."""
+    out: set[str] = set()
+    for year in stored_years(store):
+        for key in bar_keys(store, year):
+            raw = store.get_bytes(key)
+            if raw is not None:
+                out.update(pq.read_table(io.BytesIO(raw), columns=["symbol"]).column("symbol")
+                           .unique().cast(pa.string()).to_pylist())
+    return out
 
 
 def fill_delisted(store: Store, symbols: list[str], db: str, start: str = "2016-01-01",
@@ -243,43 +285,54 @@ def update_insider_events(store: Store, user_agent: str, start_year: int, min_va
     return added
 
 
-def load_panel(store: Store, symbols: list[str] | None, start: str, end: str | None = None) -> dict[str, pd.DataFrame]:
-    """Close and open panels (date x symbol), float32, built a year at a time to keep memory low.
+def load_panel(store: Store, symbols: list[str] | None, start: str, end: str | None = None,
+               fields: tuple[str, ...] = ("close", "open")) -> dict[str, pd.DataFrame]:
+    """Panels (date x symbol) of the given fields, float32, streamed a part at a time.
 
-    Alpaca first; DoltHub only for symbols Alpaca lacks.
+    The arrays are allocated once (every weekday x every symbol) and each
+    stored part, filtered by symbol inside pyarrow, is written straight into
+    them and dropped, so peak memory is the panels plus one part. Later parts
+    win, as in read_bars. The delisted fill only covers symbols Alpaca lacks.
     """
     end = end or dt.date.today().isoformat()
-    fill = store.get_frame("bars/dolthub/fill.parquet")
-    cols = ["date", "symbol", "open", "close"]
-    years = range(int(start[:4]), int(end[:4]) + 1)
-    have: set[str] = set()
-    pieces: dict[str, list[pd.DataFrame]] = {"close": [], "open": []}
+    lo, hi = pd.Timestamp(start), pd.Timestamp(end)
+    fields = list(fields)
+    cols = ["date", "symbol", *fields]
+    names = sorted(set(symbols if symbols is not None else alpaca_symbols(store)))
+    col_pos = {c: i for i, c in enumerate(names)}
+    days = pd.bdate_range(lo, hi)                     # every weekday; holidays stay empty and drop out
+    arrays = {f: np.full((len(days), len(names)), np.nan, dtype=np.float32) for f in fields}
 
-    def add(bars: pd.DataFrame) -> None:
-        bars = bars[(bars["date"] >= start) & (bars["date"] <= end)]
-        if bars.empty:
+    def scatter(df: pd.DataFrame) -> None:
+        if df is None or not len(df):
             return
-        bars = bars.assign(date=pd.to_datetime(bars["date"]))
-        for f in pieces:
-            pieces[f].append(bars.pivot_table(index="date", columns="symbol", values=f, aggfunc="last",
-                                              observed=True).astype("float32"))
+        sym = df["symbol"].astype("category")
+        pos = np.array([col_pos.get(str(c), -1) for c in sym.cat.categories], dtype=np.int64)
+        pos = pos[sym.cat.codes.to_numpy()] if len(pos) else np.full(len(df), -1)
+        when = pd.DatetimeIndex(pd.to_datetime(df["date"]))
+        di = days.get_indexer(when)
+        ok = (pos >= 0) & (di >= 0)
+        for f in fields:
+            arrays[f][di[ok], pos[ok]] = df[f].to_numpy(dtype=np.float32)[ok]
 
-    for year in years:
-        bars = read_bars(store, range(year, year + 1), symbols, cols)
-        have.update(bars["symbol"].unique())
-        add(bars)
-        del bars
+    if names:
+        for year in range(lo.year, hi.year + 1):
+            for key in sorted(bar_keys(store, year)):
+                scatter(_read_part(store, key, cols, names, dates=True))
+    have = ~np.isnan(arrays[fields[0]]).all(axis=0)
+    fill = store.get_frame("bars/dolthub/fill.parquet")
     if fill is not None and len(fill):
-        missing = set(fill["symbol"]) - have
-        if symbols is not None:
-            missing &= set(symbols)
+        missing = [c for c in set(fill["symbol"].astype(str)) if c in col_pos and not have[col_pos[c]]]
         if missing:
-            add(fill.loc[fill["symbol"].isin(missing), cols])
+            scatter(fill.loc[fill["symbol"].astype(str).isin(missing), cols])
+    del fill
+    rows = ~np.isnan(arrays[fields[0]]).all(axis=1)
+    keep = ~np.isnan(arrays[fields[0]]).all(axis=0)  # symbols with no bars in the window drop out
     out = {}
-    for f, parts in pieces.items():
-        if not parts:
-            out[f] = pd.DataFrame(dtype="float32")
-            continue
-        panel = pd.concat(parts, axis=0)
-        out[f] = panel.groupby(level=0).last().sort_index()  # a date can appear in an Alpaca and a DoltHub piece
+    for f in fields:
+        arr = arrays.pop(f)
+        if not rows.all() or not keep.all():
+            arr = arr[np.ix_(rows, keep)]
+        out[f] = pd.DataFrame(arr, index=days[rows], columns=[n for n, k in zip(names, keep) if k], copy=False)
+        del arr
     return out
