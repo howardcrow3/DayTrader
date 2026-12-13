@@ -14,6 +14,7 @@ import { Panel } from "./components/Panel";
 import { Sectors } from "./components/Sectors";
 import { Stocks } from "./components/Stocks";
 import { Stories } from "./components/Stories";
+import { Tape } from "./components/Tape";
 import { DetailContext, type DetailTarget } from "./detail";
 import { ago } from "./format";
 
@@ -127,6 +128,7 @@ export function App() {
           <Account />
         </div>
       </header>
+      <Tape data={data} />
       {narrow ? <div className="stack">{PHONE_ORDER.map((k) => panels.find((p) => p.key === k))}</div> : (
         <Grid className="grid" layouts={layouts} breakpoints={BREAKPOINTS} cols={COLS} rowHeight={30} margin={[28, 28]}
           draggableHandle=".drag-handle" onLayoutChange={onLayout} compactType="vertical">
