@@ -15,8 +15,10 @@ from fastapi.staticfiles import StaticFiles
 from . import net
 from .config import database_path, load_config, load_env
 from .db import Store
+from .intel import Intel, extra_symbols
 from .refresh import Refresher, market_session
 from .sources import fred, tiingo, yahoo
+from .sources.gauges import NOISE_ITEMS as NOISE
 
 STATIC = Path(__file__).parent / "static"
 log = logging.getLogger("dashboard")
@@ -27,18 +29,20 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
     cfg = cfg or load_config()
     store = store or Store(database_path(cfg))
     refresher = Refresher(cfg, store)
+    intel = Intel(cfg, store)
     chart_cache: dict[tuple[str, str], tuple[float, dict]] = {}
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        task = asyncio.create_task(refresher.run_forever()) if background else None
+        tasks = [asyncio.create_task(refresher.run_forever()), asyncio.create_task(intel.run_forever())] if background else []
         yield
-        if task:
+        for task in tasks:
             task.cancel()
 
     app = FastAPI(title="Daytrader dashboard", lifespan=lifespan)
     app.state.store = store
     app.state.refresher = refresher
+    app.state.intel = intel
 
     def with_fallback(quotes: dict, symbol: str) -> dict | None:
         q = quotes.get(symbol)
@@ -168,6 +172,45 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
             return await refresher.live_stream(name)
         except KeyError as e:
             raise HTTPException(404, "unknown channel") from e
+
+    @app.get("/api/intel")
+    def intel_all():
+        """Every market-intelligence gauge in one call, each with the age of its data."""
+        quotes = store.get("quotes", {})
+        names = ["curve", "stress", "debt", "fx", "rates", "commodities", "crypto", "crypto_fng", "cot", "aaii",
+                 "regime", "fear_greed", "filings", "earnings", "predictions"]
+        out = {n: intel.data(n) for n in names}
+        if out["commodities"]:
+            for row in out["commodities"]["rows"]:
+                row["quote"] = quotes.get(row["etf"]) if row.get("etf") else None
+        out["btc_etfs"] = [{"symbol": s, "quote": quotes.get(s)} for s in (cfg.get("intel", {}).get("btc_etfs") or [])
+                           or [s for s in extra_symbols(cfg) if s in ("IBIT", "FBTC", "GBTC", "ARKB", "BITB")]]
+        watch = set(cfg["quotes"].get("watchlist", [])) | {t["symbol"] for t in store.get("trending", [])}
+        if out["filings"]:
+            keep = [f for f in out["filings"] if f.get("high") or f.get("symbol") in watch or set(f["items"]) - NOISE]
+            out["filings"] = [{**f, "watched": f.get("symbol") in watch} for f in keep[:80]]
+        if out["earnings"]:
+            for e in out["earnings"]:
+                e["watched"] = e["symbol"] in watch
+        now = time.time()
+        out["ages"] = {n: (now - m["at"]) if m.get("at") else None for n, m in intel.meta.items()}
+        out["states"] = {j["name"]: j["state"] for j in intel.health()["jobs"]}
+        return out
+
+    @app.get("/api/health")
+    def health():
+        """Freshness of every dataset, which hosts answer from this server, and memory and disk."""
+        h = intel.health(str(database_path(cfg)))
+        h["core"] = store.get("status", {})
+        return h
+
+    @app.post("/api/intel/refresh/{name}")
+    async def intel_refresh(name: str):
+        job = next((j for j in intel.jobs if j.name == name), None)
+        if not job:
+            raise HTTPException(404, "unknown job")
+        await intel.run(job)
+        return intel.meta.get(name, {})
 
     @app.get("/api/me")
     def me(request: Request):

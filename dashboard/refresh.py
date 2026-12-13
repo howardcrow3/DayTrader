@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from . import net
 from .db import Store
-from . import insiders, stories
+from . import insiders, intel, stories
 from .sources import alpaca, calendar, tiingo, congress, fred, live, news, polymarket, sec, trending, yahoo
 
 log = logging.getLogger("dashboard.refresh")
@@ -84,11 +84,12 @@ class Refresher:
         use_tiingo = provider == "tiingo" and bool(tiingo_key)
         if use_tiingo:
             # Sector ETFs are stocks to Tiingo; only indices/futures/crypto stay on Yahoo (FRED covers indices).
-            stock_syms = list(dict.fromkeys([s["symbol"] for s in sectors] + stock_syms))
+            extra = intel.extra_symbols(self.cfg)  # commodity and Bitcoin ETFs for the gauge panels
+            stock_syms = list(dict.fromkeys([s["symbol"] for s in sectors] + extra + stock_syms))
             yahoo_syms = [m["symbol"] for m in markets]
             cap = int(self.cfg["quotes"].get("tiingo_monthly_symbols", 450))
             stock_syms, budget = tiingo.within_symbol_budget(
-                self.store.get("tiingo_symbols", {}), stock_syms, watch + [s["symbol"] for s in sectors], cap)
+                self.store.get("tiingo_symbols", {}), stock_syms, watch + [s["symbol"] for s in sectors] + extra, cap)
             self.store.put("tiingo_symbols", budget)
         elif not use_alpaca:
             yahoo_syms += stock_syms
