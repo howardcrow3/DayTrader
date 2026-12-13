@@ -12,7 +12,7 @@ from fastapi import Request, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import geo, net
+from . import geo, net, signals
 from .config import database_path, load_config, load_env
 from .db import Store
 from .intel import Intel, extra_symbols
@@ -229,6 +229,16 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
             heat_cache.update(at=now, rows=geo.news_heat(store.list_news(limit=5000), now))
         return {"events": events, "layers": world.LAYERS, "counts": data["counts"], "errors": data["errors"],
                 "age": (now - m["at"]) if m.get("at") else None, "now": now, "countries": heat_cache["rows"]}
+
+    signal_cache: dict = {}
+
+    @app.get("/api/signals")
+    def signal_list():
+        """What is unusual right now across every panel, strongest first."""
+        now = time.time()
+        if now - signal_cache.get("at", 0) > 120:  # scans the stored headlines; no need on every poll
+            signal_cache.update(at=now, rows=signals.build(store, intel.data, now))
+        return {"signals": signal_cache["rows"], "at": signal_cache["at"]}
 
     @app.get("/api/health")
     def health():

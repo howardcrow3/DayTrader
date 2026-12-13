@@ -7,6 +7,7 @@ import { Detail } from "./components/Detail";
 import { Economy } from "./components/Economy";
 import { Health } from "./components/Health";
 import { Insiders } from "./components/Insiders";
+import { Signals } from "./components/Signals";
 import { CryptoPanel, Events, Mood, Positioning, Rates, WorldMoney } from "./components/Intel";
 import { Live } from "./components/Live";
 import { Markets } from "./components/Markets";
@@ -30,13 +31,13 @@ const box = (b: Box[]): Layout[] => b.map(([i, x, y, w, h]) => ({ i, x, y, w, h,
 
 /** Layout A, "Trading desk": markets strip, then live+sectors | stocks | stories, then economy + calendar. */
 const DEFAULTS: Layouts = {
-  lg: box([["markets", 0, 0, 12, 4], ["live", 0, 4, 4, 9], ["sectors", 0, 13, 4, 7], ["stocks", 4, 4, 4, 16], ["stories", 8, 4, 4, 16], ["economy", 0, 20, 8, 9], ["calendar", 8, 20, 4, 9], ["insiders", 0, 29, 12, 11], ["mood", 0, 55, 4, 12], ["rates", 4, 55, 4, 12], ["events", 8, 55, 4, 12], ["worldmoney", 0, 67, 4, 11], ["crypto", 4, 67, 4, 11], ["positioning", 8, 67, 4, 11], ["world", 0, 40, 12, 15]]),
-  md: box([["markets", 0, 0, 8, 8], ["live", 0, 8, 4, 9], ["sectors", 4, 8, 4, 9], ["stories", 0, 17, 4, 16], ["stocks", 4, 17, 4, 16], ["economy", 0, 33, 8, 11], ["insiders", 0, 44, 8, 12], ["calendar", 0, 56, 8, 8], ["mood", 0, 79, 4, 12], ["rates", 4, 79, 4, 12], ["events", 0, 91, 4, 12], ["worldmoney", 4, 91, 4, 12], ["crypto", 0, 103, 4, 11], ["positioning", 4, 103, 4, 11], ["world", 0, 64, 8, 15]]),
-  sm: box([["markets", 0, 0, 6, 10], ["live", 0, 10, 6, 10], ["stories", 0, 20, 6, 16], ["stocks", 0, 36, 6, 14], ["sectors", 0, 50, 6, 8], ["economy", 0, 58, 6, 14], ["insiders", 0, 72, 6, 13], ["calendar", 0, 85, 6, 9], ["mood", 0, 110, 6, 12], ["rates", 0, 122, 6, 12], ["events", 0, 134, 6, 12], ["worldmoney", 0, 146, 6, 11], ["crypto", 0, 157, 6, 11], ["positioning", 0, 168, 6, 11], ["world", 0, 94, 6, 16]]),
-  xs: box([["markets", 0, 0, 1, 14], ["live", 0, 14, 1, 8], ["stories", 0, 22, 1, 16], ["stocks", 0, 38, 1, 14], ["sectors", 0, 52, 1, 9], ["economy", 0, 61, 1, 22], ["calendar", 0, 83, 1, 10], ["insiders", 0, 93, 1, 14], ["mood", 0, 125, 1, 12], ["rates", 0, 137, 1, 12], ["events", 0, 149, 1, 12], ["worldmoney", 0, 161, 1, 11], ["crypto", 0, 172, 1, 11], ["positioning", 0, 183, 1, 11], ["world", 0, 107, 1, 18]]),
+  lg: box([["markets", 0, 0, 12, 4], ["live", 0, 11, 4, 9], ["sectors", 0, 20, 4, 7], ["stocks", 4, 11, 4, 16], ["stories", 8, 11, 4, 16], ["economy", 0, 27, 8, 9], ["calendar", 8, 27, 4, 9], ["insiders", 0, 36, 12, 11], ["mood", 0, 62, 4, 12], ["rates", 4, 62, 4, 12], ["events", 8, 62, 4, 12], ["worldmoney", 0, 74, 4, 11], ["crypto", 4, 74, 4, 11], ["positioning", 8, 74, 4, 11], ["world", 0, 47, 12, 15], ["signals", 0, 4, 12, 7]]),
+  md: box([["markets", 0, 0, 8, 8], ["live", 0, 16, 4, 9], ["sectors", 4, 16, 4, 9], ["stories", 0, 25, 4, 16], ["stocks", 4, 25, 4, 16], ["economy", 0, 41, 8, 11], ["insiders", 0, 52, 8, 12], ["calendar", 0, 64, 8, 8], ["mood", 0, 87, 4, 12], ["rates", 4, 87, 4, 12], ["events", 0, 99, 4, 12], ["worldmoney", 4, 99, 4, 12], ["crypto", 0, 111, 4, 11], ["positioning", 4, 111, 4, 11], ["world", 0, 72, 8, 15], ["signals", 0, 8, 8, 8]]),
+  sm: box([["markets", 0, 0, 6, 10], ["live", 0, 19, 6, 10], ["stories", 0, 29, 6, 16], ["stocks", 0, 45, 6, 14], ["sectors", 0, 59, 6, 8], ["economy", 0, 67, 6, 14], ["insiders", 0, 81, 6, 13], ["calendar", 0, 94, 6, 9], ["mood", 0, 119, 6, 12], ["rates", 0, 131, 6, 12], ["events", 0, 143, 6, 12], ["worldmoney", 0, 155, 6, 11], ["crypto", 0, 166, 6, 11], ["positioning", 0, 177, 6, 11], ["world", 0, 103, 6, 16], ["signals", 0, 10, 6, 9]]),
+  xs: box([["markets", 0, 0, 1, 14], ["live", 0, 25, 1, 8], ["stories", 0, 33, 1, 16], ["stocks", 0, 49, 1, 14], ["sectors", 0, 63, 1, 9], ["economy", 0, 72, 1, 22], ["calendar", 0, 94, 1, 10], ["insiders", 0, 104, 1, 14], ["mood", 0, 136, 1, 12], ["rates", 0, 148, 1, 12], ["events", 0, 160, 1, 12], ["worldmoney", 0, 172, 1, 11], ["crypto", 0, 183, 1, 11], ["positioning", 0, 194, 1, 11], ["world", 0, 118, 1, 18], ["signals", 0, 14, 1, 11]]),
 };
 
-const PHONE_ORDER = ["markets", "live", "stories", "stocks", "mood", "world", "insiders", "sectors", "events", "rates", "economy", "worldmoney", "crypto", "positioning", "calendar"];
+const PHONE_ORDER = ["markets", "signals", "live", "stories", "stocks", "mood", "world", "insiders", "sectors", "events", "rates", "economy", "worldmoney", "crypto", "positioning", "calendar"];
 
 function loadLayouts(): Layouts {
   try {
@@ -101,6 +102,7 @@ export function App() {
   const narrow = useNarrow();
   const panels = [
     <div key="markets"><Panel title="Markets"><Markets items={data?.markets ?? []} /></Panel></div>,
+    <div key="signals"><Signals /></div>,
     <div key="live"><Live channels={data?.live_channels ?? []} fallback={data?.live_default ?? null} /></div>,
     <div key="sectors"><Panel title="Sectors"><Sectors items={data?.sectors ?? []} /></Panel></div>,
     <div key="stocks"><Stocks trending={data?.trending ?? []} watchlist={data?.watchlist ?? []} /></div>,
