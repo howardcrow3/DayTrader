@@ -148,3 +148,21 @@ def test_a_feed_can_tag_everything_it_carries():
         async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, text=rss))) as c:
             return await news.fetch_feed(c, {"name": "BBC World", "url": "https://example.com/rss", "tags": ["World"]}, {"Fed & rates": ["fed "]})
     assert asyncio.run(go())[0]["topics"] == ["World", "Fed & rates"]
+
+
+def test_tiles_without_their_own_points_borrow_the_price_samples(tmp_path):
+    import time
+    from fastapi.testclient import TestClient
+    from dashboard.app import create_app
+    store, cfg, now = Store(tmp_path / "t.db"), load_config(), time.time()
+    cfg["quotes"]["watchlist"] = ["MU", "AMD", "OLD"]
+    store.put("quotes", {"MU": {"symbol": "MU", "price": 106.0, "points": []}, "AMD": {"symbol": "AMD", "price": 50.0, "points": [[1, 2.0]]},
+                         "OLD": {"symbol": "OLD", "price": 5.0, "points": [], "stale": True},
+                         "SPY": {"symbol": "SPY", "price": 600.0, "points": []}})
+    samples = [[now - 300 * i, 100.0 + i] for i in range(6, 0, -1)]
+    store.put("trail", {"MU": samples + [[now - 3 * 86400, 1.0]], "OLD": samples, "SPY": samples, "AMD": samples[:2]})
+    o = TestClient(create_app(cfg, store, background=False)).get("/api/overview").json()
+    watch = {w["symbol"]: w["quote"] for w in o["watchlist"]}
+    assert len(watch["MU"]["points"]) == 6 and watch["AMD"]["points"] == [[1, 2.0]] and watch["OLD"]["points"] == []
+    futures = next(m for m in o["markets"] if m["symbol"] == "ES=F")["quote"]
+    assert futures["proxy"] == "SPY" and len(futures["points"]) == 6      # the fund's samples draw the fund-backed tile

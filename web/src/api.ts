@@ -131,8 +131,13 @@ export interface Health {
   core: Record<string, JobStatus>;
 }
 
-async function get<T>(path: string): Promise<T> {
-  const r = await fetch(path);
+export interface Monitor { id: string; kind: "price" | "move" | "keyword" | "signal"; label: string; symbol?: string; op?: "above" | "below"; value?: number; words?: string[]; only?: string | null; created: number }
+export interface Alert { id: string; monitor_id: string; monitor: string; kind: Monitor["kind"]; at: number; seen: boolean; title: string; detail?: string; symbol?: string; story_id?: string; url?: string }
+export interface MonitorDraft { kind: Monitor["kind"]; symbol: string; op: "above" | "below"; value: string; words: string; only: string }
+export interface MonitorData { monitors: Monitor[]; alerts: Alert[]; unseen: number; now: number; signal_kinds: string[] }
+
+async function get<T>(path: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(path, init);
   if (!r.ok) {
     const body = await r.text();
     let why = body;
@@ -156,5 +161,10 @@ export const api = {
   signals: () => get<{ signals: Signal[]; at: number }>("/api/signals"),
   world: (hours: number) => get<World>(`/api/world?hours=${hours}`),
   rerun: (name: string) => fetch(`/api/intel/refresh/${encodeURIComponent(name)}`, { method: "POST" }),
+  monitors: () => get<MonitorData>("/api/monitors"),
+  addMonitor: (m: MonitorDraft) => get<Monitor>("/api/monitors", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) }),
+  removeMonitor: (id: string) => get<{ removed: string }>(`/api/monitors/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  alertsSeen: () => get<{ marked: number }>("/api/alerts/seen", { method: "POST" }),
+  alertsClear: () => get<{ cleared: boolean }>("/api/alerts/clear", { method: "POST" }),
   news: (symbol: string) => get<Article[]>(`/api/news?symbol=${encodeURIComponent(symbol)}&limit=30`),
 };

@@ -7,7 +7,9 @@ import { Detail } from "./components/Detail";
 import { Economy } from "./components/Economy";
 import { Health } from "./components/Health";
 import { Insiders } from "./components/Insiders";
+import { Alerts } from "./components/Alerts";
 import { Brief } from "./components/Brief";
+import { Palette } from "./components/Palette";
 import { Signals } from "./components/Signals";
 import { CryptoPanel, Events, Mood, Positioning, Rates, WorldMoney } from "./components/Intel";
 import { Live } from "./components/Live";
@@ -33,13 +35,13 @@ const box = (b: Box[]): Layout[] => b.map(([i, x, y, w, h]) => ({ i, x, y, w, h,
 
 /** Layout A, "Trading desk": markets strip, then live+sectors | stocks | stories, then economy + calendar. */
 const DEFAULTS: Layouts = {
-  lg: box([["markets", 0, 0, 12, 4], ["live", 0, 16, 4, 9], ["sectors", 0, 25, 4, 7], ["stocks", 4, 16, 4, 16], ["stories", 8, 16, 4, 16], ["economy", 0, 32, 8, 9], ["calendar", 8, 32, 4, 9], ["insiders", 0, 41, 12, 11], ["mood", 0, 67, 4, 12], ["rates", 4, 67, 4, 12], ["events", 8, 67, 4, 12], ["worldmoney", 0, 79, 4, 11], ["crypto", 4, 79, 4, 11], ["positioning", 8, 79, 4, 11], ["world", 0, 52, 12, 15], ["signals", 0, 9, 12, 7], ["brief", 0, 4, 12, 5]]),
-  md: box([["markets", 0, 0, 8, 8], ["live", 0, 23, 4, 9], ["sectors", 4, 23, 4, 9], ["stories", 0, 32, 4, 16], ["stocks", 4, 32, 4, 16], ["economy", 0, 48, 8, 11], ["insiders", 0, 59, 8, 12], ["calendar", 0, 71, 8, 8], ["mood", 0, 94, 4, 12], ["rates", 4, 94, 4, 12], ["events", 0, 106, 4, 12], ["worldmoney", 4, 106, 4, 12], ["crypto", 0, 118, 4, 11], ["positioning", 4, 118, 4, 11], ["world", 0, 79, 8, 15], ["signals", 0, 15, 8, 8], ["brief", 0, 8, 8, 6]]),
-  sm: box([["markets", 0, 0, 6, 10], ["live", 0, 27, 6, 10], ["stories", 0, 37, 6, 16], ["stocks", 0, 53, 6, 14], ["sectors", 0, 67, 6, 8], ["economy", 0, 75, 6, 14], ["insiders", 0, 89, 6, 13], ["calendar", 0, 102, 6, 9], ["mood", 0, 127, 6, 12], ["rates", 0, 139, 6, 12], ["events", 0, 151, 6, 12], ["worldmoney", 0, 163, 6, 11], ["crypto", 0, 174, 6, 11], ["positioning", 0, 185, 6, 11], ["world", 0, 111, 6, 16], ["signals", 0, 18, 6, 9], ["brief", 0, 10, 6, 8]]),
-  xs: box([["markets", 0, 0, 1, 14], ["live", 0, 37, 1, 8], ["stories", 0, 45, 1, 16], ["stocks", 0, 61, 1, 14], ["sectors", 0, 75, 1, 9], ["economy", 0, 84, 1, 22], ["calendar", 0, 106, 1, 10], ["insiders", 0, 116, 1, 14], ["mood", 0, 148, 1, 12], ["rates", 0, 160, 1, 12], ["events", 0, 172, 1, 12], ["worldmoney", 0, 184, 1, 11], ["crypto", 0, 195, 1, 11], ["positioning", 0, 206, 1, 11], ["world", 0, 130, 1, 18], ["signals", 0, 26, 1, 11], ["brief", 0, 14, 1, 12]]),
+  lg: box([["markets", 0, 0, 12, 4], ["live", 0, 16, 4, 9], ["sectors", 0, 25, 4, 7], ["stocks", 4, 16, 4, 16], ["stories", 8, 16, 4, 16], ["economy", 0, 32, 8, 9], ["calendar", 8, 32, 4, 9], ["insiders", 0, 41, 12, 11], ["mood", 0, 67, 4, 12], ["rates", 4, 67, 4, 12], ["events", 8, 67, 4, 12], ["worldmoney", 0, 79, 4, 11], ["crypto", 4, 79, 4, 11], ["positioning", 8, 79, 4, 11], ["world", 0, 52, 12, 15], ["signals", 0, 9, 8, 7], ["alerts", 8, 9, 4, 7], ["brief", 0, 4, 12, 5]]),
+  md: box([["markets", 0, 0, 8, 8], ["live", 0, 23, 4, 9], ["sectors", 4, 23, 4, 9], ["stories", 0, 32, 4, 16], ["stocks", 4, 32, 4, 16], ["economy", 0, 48, 8, 11], ["insiders", 0, 59, 8, 12], ["calendar", 0, 71, 8, 8], ["mood", 0, 94, 4, 12], ["rates", 4, 94, 4, 12], ["events", 0, 106, 4, 12], ["worldmoney", 4, 106, 4, 12], ["crypto", 0, 118, 4, 11], ["positioning", 4, 118, 4, 11], ["world", 0, 79, 8, 15], ["signals", 0, 15, 8, 8], ["alerts", 0, 22.5, 8, 6], ["brief", 0, 8, 8, 6]]),
+  sm: box([["markets", 0, 0, 6, 10], ["live", 0, 27, 6, 10], ["stories", 0, 37, 6, 16], ["stocks", 0, 53, 6, 14], ["sectors", 0, 67, 6, 8], ["economy", 0, 75, 6, 14], ["insiders", 0, 89, 6, 13], ["calendar", 0, 102, 6, 9], ["mood", 0, 127, 6, 12], ["rates", 0, 139, 6, 12], ["events", 0, 151, 6, 12], ["worldmoney", 0, 163, 6, 11], ["crypto", 0, 174, 6, 11], ["positioning", 0, 185, 6, 11], ["world", 0, 111, 6, 16], ["signals", 0, 18, 6, 9], ["alerts", 0, 26.5, 6, 7], ["brief", 0, 10, 6, 8]]),
+  xs: box([["markets", 0, 0, 1, 14], ["live", 0, 37, 1, 8], ["stories", 0, 45, 1, 16], ["stocks", 0, 61, 1, 14], ["sectors", 0, 75, 1, 9], ["economy", 0, 84, 1, 22], ["calendar", 0, 106, 1, 10], ["insiders", 0, 116, 1, 14], ["mood", 0, 148, 1, 12], ["rates", 0, 160, 1, 12], ["events", 0, 172, 1, 12], ["worldmoney", 0, 184, 1, 11], ["crypto", 0, 195, 1, 11], ["positioning", 0, 206, 1, 11], ["world", 0, 130, 1, 18], ["signals", 0, 26, 1, 11], ["alerts", 0, 36.5, 1, 9], ["brief", 0, 14, 1, 12]]),
 };
 
-const PHONE_ORDER = ["markets", "brief", "signals", "live", "stories", "stocks", "mood", "world", "insiders", "sectors", "events", "rates", "economy", "worldmoney", "crypto", "positioning", "calendar"];
+const PHONE_ORDER = ["markets", "brief", "signals", "alerts", "live", "stories", "stocks", "mood", "world", "insiders", "sectors", "events", "rates", "economy", "worldmoney", "crypto", "positioning", "calendar"];
 
 function loadLayouts(): Layouts {
   try {
@@ -48,7 +50,10 @@ function loadLayouts(): Layouts {
       // A panel added since the layout was saved takes its default place; nothing the person arranged moves.
       for (const bp of Object.keys(DEFAULTS)) {
         const have = new Set((saved[bp] ?? []).map((l: Layout) => l.i));
-        saved[bp] = [...(saved[bp] ?? []), ...DEFAULTS[bp].filter((l) => !have.has(l.i)).map((l) => ({ ...l, y: Infinity }))];
+        // Alerts belongs with Signals, so it goes directly under that panel wherever the person put it.
+        const sig = (saved[bp] ?? []).find((l: Layout) => l.i === "signals");
+        const place = (l: Layout): Layout => l.i === "alerts" && sig ? { ...l, x: sig.x, w: sig.w, y: sig.y + sig.h - 0.5 } : { ...l, y: Infinity };
+        saved[bp] = [...(saved[bp] ?? []), ...DEFAULTS[bp].filter((l) => !have.has(l.i)).map(place)];
       }
       return saved as Layouts;
     }
@@ -81,6 +86,12 @@ export function App() {
   const { data: intel } = useQuery({ queryKey: ["intel"], queryFn: api.intel, refetchInterval: 60_000 });
   const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [health, setHealth] = useState(false);
+  const [palette, setPalette] = useState(false);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => !p); } };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
   const [query, setQuery] = useState("");
   const [layouts, setLayouts] = useState<Layouts>(loadLayouts);
   const now = useClock();
@@ -143,6 +154,7 @@ export function App() {
     <div key="markets"><Panel title="Markets"><Markets items={data?.markets ?? []} /></Panel></div>,
     <div key="brief"><Brief /></div>,
     <div key="signals"><Signals /></div>,
+    <div key="alerts"><Alerts /></div>,
     <div key="live"><Live channels={data?.live_channels ?? []} fallback={data?.live_default ?? null} /></div>,
     <div key="sectors"><Panel title="Sectors"><Sectors items={data?.sectors ?? []} /></Panel></div>,
     <div key="stocks"><Stocks trending={data?.trending ?? []} watchlist={data?.watchlist ?? []} /></div>,
@@ -158,6 +170,11 @@ export function App() {
     <div key="crypto"><CryptoPanel data={intel} /></div>,
     <div key="positioning"><Positioning data={intel} /></div>,
   ];
+  const paletteActions = useMemo(() => [
+    { label: "Open data health", run: () => setHealth(true) },
+    { label: "Reset the layout", run: () => { localStorage.removeItem(LAYOUT_KEY); setLayouts(DEFAULTS); } },
+    { label: "Add a monitor", run: () => document.querySelector('.panel[aria-label="Alerts"]')?.scrollIntoView({ behavior: "smooth", block: "start" }) },
+  ], []);
   const unwell = Object.entries(intel?.states ?? {}).filter(([, st]) => st === "failing" || st === "stale").length;
 
   return (
@@ -169,6 +186,7 @@ export function App() {
         <form className="search" onSubmit={search} role="search">
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter stories, or a ticker + Enter" aria-label="Search" />
         </form>
+        <button className="ghost kbd" onClick={() => setPalette(true)} title="Go to a panel, a ticker, a story or an action">{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</button>
         <div className="status">
           {error ? <span className="down">Server unreachable</span>
             : failing.length ? <span className="warn" title={failing.map((k) => `${k}: ${data?.status[k].error ?? ""}`).join("\n")}>⚠ {failing.join(", ")} failing</span>
@@ -189,6 +207,7 @@ export function App() {
       )}
       {detail && <Detail target={detail} overview={data} onClose={close} />}
       {health && <Health onClose={() => setHealth(false)} />}
+      {palette && <Palette overview={data} open={setDetail} actions={paletteActions} onClose={() => setPalette(false)} />}
     </DetailContext.Provider>
   );
 }

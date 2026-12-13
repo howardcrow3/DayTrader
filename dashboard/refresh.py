@@ -11,7 +11,7 @@ from collections import Counter
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import newsintel, net
+from . import monitors, newsintel, net
 from .db import Store
 from . import insiders, intel, stories
 from .sources import alpaca, calendar, tiingo, congress, fred, live, news, polymarket, sec, trending, yahoo
@@ -83,7 +83,8 @@ class Refresher:
         trend = self.trending_symbols()
 
         yahoo_syms = [m["symbol"] for m in markets] + [s["symbol"] for s in sectors]
-        stock_syms = list(dict.fromkeys(watch + trend))
+        watched = [s for s in monitors.symbols(self.store) if not s.startswith("^") and "=" not in s]   # monitors need quotes too
+        stock_syms = list(dict.fromkeys(watch + trend + watched))
         key, secret = os.environ.get("ALPACA_KEY_ID"), os.environ.get("ALPACA_SECRET_KEY")
         tiingo_key = os.environ.get("TIINGO_API_KEY")
         use_alpaca = provider == "alpaca" and key and secret
