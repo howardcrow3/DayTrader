@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import functools
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -26,13 +28,26 @@ CREATE INDEX IF NOT EXISTS news_published ON news(published DESC);
 """
 
 
+def _locked(fn):
+    @functools.wraps(fn)
+    def inner(self, *args, **kwargs):
+        with self._lock:
+            return fn(self, *args, **kwargs)
+    return inner
+
+
 class Store:
+    """One connection shared by the refresh loops and the request threads, so every method takes the lock:
+    two threads inside the same sqlite3 connection at once raise "bad parameter or other API misuse"."""
+
     def __init__(self, path: Path | str):
+        self._lock = threading.RLock()
         self.conn = sqlite3.connect(str(path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
 
     # key/value -----------------------------------------------------------
+    @_locked
     def put(self, key: str, value) -> None:
         self.conn.execute(
             "INSERT INTO cache(key, value, updated_at) VALUES(?,?,?) "
@@ -41,15 +56,18 @@ class Store:
         )
         self.conn.commit()
 
+    @_locked
     def get(self, key: str, default=None):
         row = self.conn.execute("SELECT value FROM cache WHERE key=?", (key,)).fetchone()
         return json.loads(row["value"]) if row else default
 
+    @_locked
     def updated_at(self, key: str) -> float | None:
         row = self.conn.execute("SELECT updated_at FROM cache WHERE key=?", (key,)).fetchone()
         return row["updated_at"] if row else None
 
     # news ----------------------------------------------------------------
+    @_locked
     def add_news(self, items: list[dict]) -> int:
         """Insert new items; returns how many were new."""
         before = self.conn.total_changes
@@ -64,6 +82,7 @@ class Store:
         self.conn.commit()
         return self.conn.total_changes - before
 
+    @_locked
     def prune_news(self, keep_days: float, max_items: int) -> None:
         cutoff = time.time() - keep_days * 86400
         self.conn.execute("DELETE FROM news WHERE published < ?", (cutoff,))
@@ -73,6 +92,7 @@ class Store:
         )
         self.conn.commit()
 
+    @_locked
     def list_news(self, limit: int = 200, topic: str | None = None, source: str | None = None) -> list[dict]:
         rows = self.conn.execute("SELECT * FROM news ORDER BY published DESC").fetchall()
         out = []

@@ -32,6 +32,7 @@ fred = "SP500"
 [[markets]]
 label = "S&P futures"
 symbol = "ES=F"
+stooq = "es.f"       # daily bars from stooq.com when Yahoo is unavailable
 proxy = "SPY"         # ETF used for the chart when Yahoo is unavailable
 
 [[markets]]
@@ -47,6 +48,7 @@ fred = "DJIA"
 [[markets]]
 label = "Russell 2000"
 symbol = "^RUT"
+stooq = "^rut"
 proxy = "IWM"         # ETF used for the chart when Yahoo is unavailable
 
 [[markets]]
@@ -69,6 +71,7 @@ unit = "%"
 [[markets]]
 label = "Dollar index"
 symbol = "DX-Y.NYB"
+stooq = "dx.f"
 proxy = "UUP"         # ETF used for the chart when Yahoo is unavailable
 
 [[markets]]

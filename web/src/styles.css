@@ -165,3 +165,44 @@ a { color: var(--series); text-decoration: none; } a:hover { text-decoration: un
 .account .muted { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.button { text-decoration: none; display: inline-block; }
 @media (max-width: 700px) { .account .muted { display: none; } }
+
+/* Market intelligence panels */
+:root { --fear2: #e5484d; --fear1: #f2994a; --mid: #8a93a3; --greed1: #7bc47f; --greed2: #2fb170; }
+.age { margin: 8px 0 0; font-size: 11px; color: var(--text-2); } .age.warn { color: var(--warn); }
+.quotes thead th { font-size: 11px; color: var(--text-2); font-weight: 400; padding-top: 0; }
+.quotes thead tr, .quotes tr.static, .quotes.plain tr { cursor: default; }
+.quotes thead tr:hover, .quotes tr.static:hover, .quotes.plain tr:hover { background: none; }
+.quotes th.r { text-align: right; }
+.quotes tr.daybreak th { color: var(--accent); font-size: 12px; padding-top: 10px; }
+.fear2 { color: var(--fear2); } .fear1 { color: var(--fear1); } .mid { color: var(--mid); } .greed1 { color: var(--greed1); } .greed2 { color: var(--greed2); }
+.fg-top { display: grid; grid-template-columns: minmax(110px, 170px) 1fr; gap: 14px; align-items: center; margin-bottom: 10px; }
+.dial { width: 100%; } .dial .arc { fill: none; stroke-width: 9; stroke: currentColor; } .dial .needle { stroke: var(--text); stroke-width: 2; stroke-linecap: round; } .dial .hub { fill: var(--text); }
+.fg-score { font-size: 38px; font-weight: 700; line-height: 1; } .fg-label { font-weight: 600; margin: 2px 0 4px; }
+.spark .line.series { stroke: var(--series); }
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bars li { display: grid; grid-template-columns: 84px 1fr 30px; gap: 8px; align-items: center; font-size: 12px; }
+.bars.wide li { grid-template-columns: 64px 1fr 52px; }
+.bar-track { position: relative; height: 8px; border-radius: 4px; background: var(--neutral); overflow: hidden; }
+.bar-fill { position: absolute; inset: 0 auto 0 0; background: currentColor; border-radius: 4px; }
+.bar-tick { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text); }
+.bars.wide .bar-track { overflow: visible; }
+.bar-val { text-align: right; } .bar-detail { grid-column: 2 / -1; font-size: 11px; margin-top: -3px; }
+.verdict { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 4px 0 10px; } .verdict-word { font-size: 20px; font-weight: 700; }
+.checks { list-style: none; margin: 0 0 8px; padding: 0; }
+.checks li { display: grid; grid-template-columns: 20px 120px 1fr; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.mark { font-weight: 700; text-align: center; } .check-val { font-size: 12px; }
+.curve { width: 100%; height: auto; display: block; }
+.curve .gridline { stroke: var(--grid); stroke-width: 1; } .curve .axis { fill: var(--text-2); font-size: 9px; }
+.curve .cl { fill: none; stroke-width: 2; } .curve .cl.now { stroke: var(--accent); } .curve .cl.ghost1 { stroke: var(--series); stroke-width: 1.3; } .curve .cl.ghost2 { stroke: var(--text-2); stroke-width: 1.3; stroke-dasharray: 3 3; }
+.curve .cdot { fill: var(--accent); }
+.legend { display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: center; font-size: 11px; color: var(--text-2); margin: 4px 0 8px; }
+.legend .key { display: inline-block; width: 14px; height: 2px; margin-right: -8px; } .key.now { background: var(--accent); } .key.ghost1 { background: var(--series); } .key.ghost2 { background: var(--text-2); }
+.stats.two { grid-template-columns: 1fr 1fr; }
+.debt { font-size: clamp(18px, 2.2vw, 28px); font-weight: 700; margin: 6px 0; }
+.range-cell { width: 34%; min-width: 70px; vertical-align: middle !important; }
+.range { position: relative; display: block; height: 4px; border-radius: 2px; background: var(--neutral); }
+.range-dot { position: absolute; top: -3px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--series); } .range-dot.hot { background: var(--accent); }
+.tag.alert { background: #4a1f22; color: var(--fear2); }
+.ghost.warn { border-color: var(--warn); color: var(--warn); }
+.panel-tools .chip { padding: 1px 8px; }
+@media (max-width: 699px) { .fg-top { grid-template-columns: 110px 1fr; } .checks li { grid-template-columns: 20px 96px 1fr; } .panel-head { flex-wrap: wrap; } }
