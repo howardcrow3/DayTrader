@@ -319,7 +319,9 @@ max_summaries_per_run = 8
 [calendar]
 # iCalendar feeds of official release schedules.
 ics_feeds = [
-  { name = "BLS", url = "https://www.bls.gov/schedule/news_release/bls.ics" },
+  # fallback: a saved copy used when the site refuses the request (BLS blocks cloud servers).
+  # Refresh it once a year: curl -o data_static/bls.ics https://www.bls.gov/schedule/news_release/bls.ics
+  { name = "BLS", url = "https://www.bls.gov/schedule/news_release/bls.ics", fallback = "data_static/bls.ics" },
 ]
 # Only BLS releases whose title contains one of these are shown (empty list = all).
 keywords = ["Employment Situation", "Consumer Price Index", "Producer Price Index", "Job Openings", "Employment Cost", "Real Earnings", "Unemployment Insurance", "Import and Export Price"]

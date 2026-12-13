@@ -8,6 +8,7 @@ import os
 import re
 import time
 from collections import Counter
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import net
@@ -17,6 +18,7 @@ from .sources import alpaca, calendar, tiingo, congress, fred, live, news, polym
 
 log = logging.getLogger("dashboard.refresh")
 ET = ZoneInfo("America/New_York")
+ROOT = Path(__file__).resolve().parent.parent
 
 MACRO_START = "2000-01-01"
 TICKER_NEWS = "Yahoo Finance (by ticker)"  # per-stock headlines; not counted as mentions
@@ -411,7 +413,13 @@ class Refresher:
                 try:
                     events += await calendar.fetch_ics(c, feed, ccfg.get("keywords", []))
                 except Exception as e:  # noqa: BLE001
-                    errors[feed["name"]] = str(e)[:200]
+                    # Some agencies refuse cloud servers (BLS answers 403): fall back to a saved copy of the schedule.
+                    saved = ROOT / feed["fallback"] if feed.get("fallback") else None
+                    if saved and saved.exists():
+                        events += calendar.parse_ics(saved.read_text(), feed["name"], ccfg.get("keywords", []))
+                        log.info("calendar %s: using saved schedule %s (%s)", feed["name"], feed["fallback"], e)
+                    else:
+                        errors[feed["name"]] = str(e)[:200]
         self.store.put("calendar", calendar.upcoming(events, dt.datetime.now(ET).date()))
         self._ok("calendar", errors=errors) if not errors else self._fail("calendar", str(errors))
 
