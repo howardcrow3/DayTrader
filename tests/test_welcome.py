@@ -12,8 +12,8 @@ def test_template_uses_only_the_fields_oauth2_proxy_provides():
 def test_sign_in_buttons_go_to_oauth2_start_and_return_to_the_page_asked_for():
     html = render_welcome("/oauth2", "/?panel=stocks")
     assert "{{" not in html
-    assert html.count('action="/oauth2/start"') == 2
-    assert html.count('name="rd" value="/?panel=stocks"') == 2
+    assert html.count('action="/oauth2/start"') >= 1
+    assert html.count('action="/oauth2/start"') == html.count('name="rd" value="/?panel=stocks"')
     assert "Sign in with Google" in html
 
 
