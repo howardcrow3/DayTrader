@@ -1,4 +1,4 @@
-# Daytrader dashboard
+# Blackumber
 
 A self-running dashboard for economic and financial news and data: intraday
 markets, sectors, stocks in the news, FRED economy indicators, an economic

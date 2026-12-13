@@ -44,7 +44,7 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         for task in tasks:
             task.cancel()
 
-    app = FastAPI(title="Daytrader dashboard", lifespan=lifespan)
+    app = FastAPI(title="Blackumber", lifespan=lifespan)
     app.state.store = store
     app.state.refresher = refresher
     app.state.intel = intel
