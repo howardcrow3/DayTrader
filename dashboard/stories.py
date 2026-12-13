@@ -171,7 +171,7 @@ TICKER_NEWS = "Yahoo Finance (by ticker)"  # per-stock headline feed; every item
 ROUNDUP = re.compile(r"biggest (?:stock )?mov|stocks making|stock movers|movers:|stocks to watch|& more|and more\b|premarket|midday", re.I)
 
 
-def _is_roundup(article: dict, named: set[str]) -> bool:
+def _is_roundup(article: dict, named: list[str]) -> bool:
     """A headline listing several companies ("Stocks making the biggest moves: A, B, C & more")."""
     return len(named) >= 3 or bool(ROUNDUP.search(article.get("title") or ""))
 
@@ -188,7 +188,8 @@ def story_tickers(story: dict, limit: int = 6) -> list[str]:
     """
     strong, weak, ordinary = Counter(), Counter(), 0
     for a in story["articles"]:
-        named = set(a.get("tickers", [])) | {e[1:] for e in a.get("_entities", []) if e.startswith("$")}
+        # in the order the article gives them, so ties come out the same way on every run
+        named = list(dict.fromkeys(list(a.get("tickers", [])) + [e[1:] for e in a.get("_entities", []) if e.startswith("$")]))
         if a.get("source") == TICKER_NEWS or _is_roundup(a, named):
             weak.update(named)
         else:
