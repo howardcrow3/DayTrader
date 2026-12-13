@@ -1,0 +1,103 @@
+"""Signals: each rule fires on the unusual and stays quiet on the ordinary."""
+import datetime as dt
+
+from fastapi.testclient import TestClient
+
+from dashboard import signals
+from dashboard.app import create_app
+from dashboard.config import load_config
+from dashboard.db import Store
+
+NOW = dt.datetime(2026, 12, 14, 15, 0, tzinfo=dt.timezone.utc).timestamp()
+H = 3600
+
+
+def story(sym, outlets=3, age_h=2, title="Chipmaker lifts outlook", sid="s1"):
+    return {"id": sid, "title": title, "tickers": [sym], "outlets": [f"o{i}" for i in range(outlets)], "last": NOW - age_h * H}
+
+
+def test_a_stock_in_two_streams_is_a_signal_and_one_stream_is_not():
+    stories = [story("NVDA"), story("AAPL", sid="s2"), story("OLD", age_h=40, sid="s3"), story("SOLO", outlets=1, sid="s4")]
+    filings = [{"symbol": "NVDA", "filed": "2026-12-13T20:00:00+00:00", "high": True},
+               {"symbol": "OLD", "filed": "2026-12-01T20:00:00+00:00"}, {"symbol": None, "filed": "2026-12-14T01:00:00+00:00"}]
+    flags = {"NVDA": {"kind": "insider", "label": "Insider buy", "score": 80, "id": "x"}}
+    earnings = [{"symbol": "NVDA", "date": "2026-12-15"}, {"symbol": "AAPL", "date": "2026-12-30"}, {"symbol": "SOLO", "date": "bad"}]
+    quotes = {"NVDA": {"change_pct": 4.2}, "AAPL": {"change_pct": 0.4}, "SOLO": {"change_pct": 9.0}}
+    out = {s["symbol"]: s for s in signals.converge(stories, filings, flags, earnings, quotes, NOW)}
+    assert set(out) == {"NVDA"}                      # AAPL has news only; SOLO a move with single-outlet news; OLD is old
+    nvda = out["NVDA"]
+    assert nvda["streams"] == ["news", "filing", "insider", "earnings", "move"] and nvda["tone"] == "up"
+    assert nvda["title"] == "NVDA: 3 outlets on one story, a flagged 8-K, insider buy, earnings tomorrow and +4.2% today"
+    assert nvda["story_id"] == "s1" and nvda["detail"] == "Chipmaker lifts outlook" and nvda["score"] == 100
+
+    quiet = signals.converge([story("AAPL")], [], {}, [], {"AAPL": {"change_pct": -3.5, "stale": True}}, NOW)
+    assert quiet == []                               # a stale quote is not a move
+    two = signals.converge([story("AAPL")], [], {}, [], {"AAPL": {"change_pct": -3.5}}, NOW)
+    assert two[0]["tone"] == "down" and two[0]["streams"] == ["news", "move"] and two[0]["score"] < 100
+
+
+def news(topic, hours_ago, n=1, title="Fed holds"):
+    return [{"id": f"{topic}{hours_ago}{i}", "title": title, "link": "https://example.com/a", "published": NOW - hours_ago * H - i,
+             "topics": [topic], "source": "Wire", "summary": ""} for i in range(n)]
+
+
+def test_topic_surge_needs_volume_a_real_jump_and_a_day_of_history():
+    usual = [x for d in range(1, 6) for x in news("Fed & rates", 24 * d, n=4)]         # 4 a day = 1 per six hours
+    assert signals.topic_surges(usual + news("Fed & rates", 1, n=2), NOW) == []        # too few to matter
+    out = signals.topic_surges(usual + news("Fed & rates", 1, n=8, title="Fed cuts by a half point"), NOW)
+    assert len(out) == 1 and out[0]["title"] == "Fed & rates: 8 headlines in 6 hours"
+    assert "Fed cuts by a half point" in out[0]["detail"] and out[0]["url"] == "https://example.com/a"
+    busy = [x for d in range(1, 6) for x in news("Earnings", 24 * d, n=24)]            # always busy: 6 per six hours
+    assert signals.topic_surges(busy + news("Earnings", 1, n=8), NOW) == []            # 8 against 6 is not a surge
+    assert signals.topic_surges(news("Jobs", 1, n=9) + news("Jobs", 10, n=1), NOW) == []  # no day of history yet
+
+
+def test_gauges_speak_only_at_extremes():
+    calm = {"fear_greed": {"score": 50, "label": "Neutral", "history": [["d", 50]] * 8},
+            "curve": {"spread_10y_2y": {"latest": 0.5, "inverted_days": 0, "series": [["d", 0.4]] * 40}},
+            "stress": {"cards": [{"id": "NFCI", "label": "Chicago Fed", "level": "normal", "percentile": 40}]},
+            "cot": {"rows": [{"code": "13874A", "label": "S&P 500 (E-mini)", "percentile": 50}]},
+            "aaii": {"spread": 6.0}, "breadth": {"market": {"latest": {"above50": 55.0}}}}
+    assert signals.gauges(calm) == [] and signals.gauges({}) == []
+    wild = {"fear_greed": {"score": 18, "label": "Extreme fear", "history": [["d", 40]] * 5 + [["d", 18]]},
+            "curve": {"spread_10y_2y": {"latest": -0.2, "inverted_days": 12, "series": []}},
+            "stress": {"cards": [{"id": "NFCI", "label": "Chicago Fed index", "level": "high", "percentile": 96}]},
+            "cot": {"rows": [{"code": "13874A", "label": "S&P 500 (E-mini)", "percentile": 3}]},
+            "aaii": {"spread": -28.0}, "breadth": {"market": {"latest": {"above50": 12.0}}}}
+    got = {s["id"]: s for s in signals.gauges(wild)}
+    assert set(got) == {"gauge:fear_greed", "gauge:fear_greed_swing", "gauge:curve", "gauge:stress:NFCI", "gauge:cot:13874A", "gauge:aaii", "gauge:breadth"}
+    assert got["gauge:fear_greed"]["title"] == "Fear and greed at 18: extreme fear" and got["gauge:fear_greed"]["tone"] == "down"
+    assert "22 points toward fear" in got["gauge:fear_greed_swing"]["title"]
+    assert "12 sessions" in got["gauge:curve"]["detail"] and "extreme short in S&P 500" in got["gauge:cot:13874A"]["title"]
+    back = signals.gauges({"curve": {"spread_10y_2y": {"latest": 0.05, "series": [["d", -0.1]] * 20 + [["d", 0.05]] * 15}}})
+    assert [s["id"] for s in back] == ["gauge:curve_un"]
+
+
+def test_odds_and_world_rules():
+    preds = [{"id": 1, "title": "Fed decision in January", "url": "u", "volume_24h": 4e6, "source": "Polymarket", "lead": {"question": "No change", "yes": 0.62, "chg_1d": -0.14}},
+             {"id": 2, "title": "Small move", "volume_24h": 4e6, "lead": {"question": "Yes", "yes": 0.5, "chg_1d": 0.03}},
+             {"id": 3, "title": "Thin market", "volume_24h": 900, "lead": {"question": "Yes", "yes": 0.5, "chg_1d": 0.4}}, {"id": 4, "title": "No lead"}]
+    out = signals.odds_moves(preds)
+    assert [s["id"] for s in out] == ["odds:1"] and out[0]["title"] == "Odds moved 14 points: Fed decision in January"
+    assert "now 62% on Polymarket" in out[0]["detail"] and out[0]["tone"] == "down"
+
+    events = [{"id": "q1", "severity": 3, "time": NOW - H, "title": "M 7.1 earthquake near Honshu", "detail": "depth 30 km", "url": "u"},
+              {"id": "q2", "severity": 3, "time": NOW - 50 * H, "title": "old"}, {"id": "q3", "severity": 1, "time": NOW - H, "title": "small"}]
+    countries = [{"id": "392", "name": "Japan", "count": 9, "ratio": 4.5, "headlines": [{"title": "Yen slides", "link": "l"}]},
+                 {"id": "156", "name": "China", "count": 30, "ratio": 1.1, "headlines": []}, {"id": "604", "name": "Peru", "count": 2, "ratio": None, "headlines": []}]
+    got = {s["id"]: s for s in signals.world_signals(events, countries, NOW)}
+    assert set(got) == {"world:q1", "world:news:392"}
+    assert got["world:news:392"]["title"] == "Japan is in 9 headlines today, 4 times its usual" and got["world:news:392"]["detail"] == "Yen slides"
+
+
+def test_build_ranks_everything_survives_a_bad_rule_and_serves_it(tmp_path):
+    store = Store(tmp_path / "t.db")
+    store.put("stories", [story("NVDA")])
+    store.put("quotes", {"NVDA": {"symbol": "NVDA", "change_pct": 5.0}})
+    data = {"fear_greed": {"score": 80, "label": "Extreme greed", "history": []}, "predictions": "not a list"}  # the odds rule will raise
+    out = signals.build(store, data.get, NOW)
+    assert [s["id"] for s in out] == ["gauge:fear_greed", "converge:NVDA"] and out[0]["score"] >= out[1]["score"]
+    assert signals.build(Store(tmp_path / "empty.db"), {}.get, NOW) == []
+    api = TestClient(create_app(load_config(), store, background=False))
+    body = api.get("/api/signals").json()
+    assert [s["id"] for s in body["signals"]] == ["converge:NVDA"] and body["at"] > 0  # no intel data in this app
