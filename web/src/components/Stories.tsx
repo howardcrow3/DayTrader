@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { Story } from "../api";
+import type { Story, StoryLead } from "../api";
 import { useOpenDetail } from "../detail";
 import { ago } from "../format";
 import { Panel } from "./Panel";
@@ -10,6 +10,11 @@ export const TONE: Record<string, { label: string; cls: string }> = {
   mixed: { label: "Mixed", cls: "warn" },
   neutral: { label: "Neutral", cls: "muted" },
 };
+
+export function leadText(l: StoryLead): string {
+  const pct = (n: number) => `${n > 0 ? "+" : ""}${n.toFixed(1)}%`;
+  return `${l.symbol} is ${pct(l.total_pct)} on the day: ${pct(l.before_pct)} before the first headline and ${pct(l.after_pct)} after it.`;
+}
 
 export function Stories({ stories, topics, query }: { stories: Story[]; topics: string[]; query: string }) {
   const [topic, setTopic] = useState<string | null>(null);
@@ -34,10 +39,13 @@ export function Stories({ stories, topics, query }: { stories: Story[]; topics: 
               <span className="story-title">{s.title}</span>
               {s.summary && <span className="story-sum">{s.summary}</span>}
               <span className="story-meta">
+                {s.kind && <span className="story-kind">{s.kind}</span>}
+                {s.tier === 1 && <span title="Published by the institution itself">Official</span>}
                 <span>{s.outlets.length} {s.outlets.length === 1 ? "source" : "sources"}</span>
                 <span>{ago(s.last)}</span>
                 {s.tickers.length > 0 && <span className="num">{s.tickers.slice(0, 4).join(" ")}</span>}
                 {s.tone && TONE[s.tone] && <span>{TONE[s.tone].label}</span>}
+                {s.lead && s.lead.verdict !== "mixed" && <span title={leadText(s.lead)}>{s.lead.verdict === "price" ? "Price moved first" : "Headline first"}</span>}
               </span>
             </button>
           </li>

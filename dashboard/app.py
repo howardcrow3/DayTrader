@@ -99,7 +99,8 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
                                  (cfg.get("live") or [{}])[0].get("name")),
             "stories": store.get("stories", [])[:40],
             "insiders": store.get("insiders", [])[:50],
-            "topics": list(cfg["news"].get("topics", {}).keys()),
+            "topics": list(dict.fromkeys(list(cfg["news"].get("topics", {}).keys())
+                                        + [t for f in cfg["news"].get("feeds", []) for t in f.get("tags", [])])),
             "sources": [f["name"] for f in cfg["news"].get("feeds", [])],
         }
 

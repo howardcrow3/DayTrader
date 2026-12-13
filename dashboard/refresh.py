@@ -11,7 +11,7 @@ from collections import Counter
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import net
+from . import newsintel, net
 from .db import Store
 from . import insiders, intel, stories
 from .sources import alpaca, calendar, tiingo, congress, fred, live, news, polymarket, sec, trending, yahoo
@@ -144,6 +144,10 @@ class Refresher:
                 if sym in old and sym not in quotes:
                     quotes[sym] = {**old[sym], "stale": True}
         self.store.put("quotes", quotes)
+        try:
+            newsintel.record_trail(self.store, quotes, time.time())
+        except Exception:  # noqa: BLE001 - price samples are a nicety; quotes must still land
+            log.exception("could not record price samples")
         # A strip symbol Yahoo refused is not a fault when FRED already fills its tile: report it as covered.
         fallback = self.store.get("market_fallback", {})
         proxy = {m["symbol"]: m["proxy"] for m in markets if m.get("proxy")}
@@ -202,6 +206,10 @@ class Refresher:
         ncfg = self.cfg["news"]
         topics = ncfg.get("topics", {})
         added, errors = 0, {}
+        sig = newsintel.feeds_signature(self.cfg)
+        if (self.store.get("news_feeds") or {}).get("sig") != sig:
+            # A longer feed list means more headlines an hour; remember when, so that is not read as a surge.
+            self.store.put("news_feeds", {"sig": sig, "at": time.time(), "first": self.store.get("news_feeds") is None})
         async with net.client() as c:
             results = await asyncio.gather(
                 *(news.fetch_feed(c, f, topics) for f in ncfg.get("feeds", [])), return_exceptions=True

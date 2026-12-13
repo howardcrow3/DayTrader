@@ -30,7 +30,10 @@ export interface Story {
   id: string; title: string; summary: string; why: string[]; tone: string | null; summarized: boolean;
   tickers: string[]; topics: string[]; outlets: string[]; count: number; first: number; last: number;
   score: number; articles: Article[];
+  tier?: number; tier_label?: string; kind?: string | null; lead?: StoryLead | null;
 }
+/** Whether the stock moved before or after the first headline. Absent when it cannot be told. */
+export interface StoryLead { symbol: string; verdict: "price" | "news" | "mixed"; before_pct: number; after_pct: number; total_pct: number }
 
 export interface Macro {
   label: string; fred: string; unit: string; decimals: number; note: string;
@@ -107,7 +110,7 @@ export interface Breadth {
   market: { as_of: string; universe: number; min_price: number | null; latest: BreadthDay; history: BreadthDay[] } | null;
   market_missing: string | null;
 }
-export interface Signal { id: string; kind: "converge" | "topic" | "gauge" | "odds" | "world"; tone: "up" | "down" | "warn" | "flat"; title: string; detail: string; score: number; symbol?: string; story_id?: string; url?: string; streams?: string[] }
+export interface Signal { id: string; kind: "converge" | "topic" | "gauge" | "odds" | "world" | "lead"; tone: "up" | "down" | "warn" | "flat"; title: string; detail: string; score: number; symbol?: string; story_id?: string; url?: string; streams?: string[] }
 export interface BriefData { date: string; weekday: string; headline: string | null; headline_kind: string | null; lines: { label: string; text: string }[]; stories: { id: string; title: string; outlets: number }[]; signals: number; at: number }
 export interface IntelData {
   curve: Curve | null; stress: Stress | null; debt: Debt | null; fx: Fx | null; rates: { rows: BankRate[] } | null;
@@ -118,7 +121,7 @@ export interface IntelData {
   ages: Record<string, number | null>; states: Record<string, JobState>;
 }
 export interface HealthJob { name: string; label: string; state: JobState; age: number | null; every: number; max_age: number; error: string | null; needs: string | null; ms: number | null; count: number | null }
-export interface ProbeRow { name: string; host: string; phase: string; status: number | null; ok: boolean; ms: number; error?: string }
+export interface ProbeRow { name: string; host: string; phase: string; status: number | null; ok: boolean; ms: number; error?: string; needs?: string }
 export interface WorldEvent { id: string; layer: string; title: string; lat: number; lon: number; time: number; severity: 1 | 2 | 3; url: string | null; detail: string; source: string }
 export interface CountryNews { id: string; name: string; lat: number; lon: number; count: number; usual: number; ratio: number | null; headlines: { title: string; link: string | null; source: string | null; published: number }[] }
 export interface World { countries: CountryNews[]; events: WorldEvent[]; layers: Record<string, string>; counts: Record<string, number>; errors: Record<string, string>; age: number | null; now: number }

@@ -61,14 +61,14 @@ export function Health({ onClose }: { onClose: () => void }) {
             <h3>Which sites answer this server{data.probe.at ? ` (checked ${ago(data.probe.at, data.now)})` : ""}</h3>
             {probe.length === 0 ? <p className="muted">The check has not run yet. It runs within a minute of a restart, then once a day.</p> : (
               <>
-                <p className="muted small">{probe.filter((p) => p.ok).length} of {probe.length} reachable. A refused site cannot feed a panel from this server, whatever key is set.</p>
+                <p className="muted small">{probe.filter((p) => p.ok).length} of {probe.length} working{probe.some((p) => p.needs) ? `, ${probe.filter((p) => p.needs).length} waiting for a key` : ""}. A refused site cannot feed a panel from this server, whatever key is set.</p>
                 <table className="sources">
                   <tbody>{Object.keys(PHASE).flatMap((ph) => [
                     <tr key={ph}><td colSpan={4} className="kicker">{PHASE[ph]}</td></tr>,
                     ...probe.filter((p) => p.phase === ph).map((p) => (
                       <tr key={p.name}><td><strong>{p.name}</strong> <span className="small muted">{p.host}</span>{p.error && <div className="small muted clamp">{p.error}</div>}</td>
-                        <td className={`nowrap ${p.ok ? "up" : "down"}`}>{p.ok ? "Reachable" : "Refused"}</td>
-                        <td className="nowrap small muted num" title={p.error ?? ""}>{p.status ?? "no answer"}{p.ok ? "" : p.status ? " · gated" : ""}</td><td className="r small muted num">{p.ms} ms</td></tr>)),
+                        <td className={`nowrap ${p.ok ? "up" : p.needs ? "muted" : "down"}`} title={p.error ?? ""}>{p.ok ? "Working" : p.needs ? `Needs ${p.needs}` : "Refused"}</td>
+                        <td className="nowrap small muted num" title={p.error ?? ""}>{p.status ?? "no answer"}{p.ok || p.needs ? "" : p.status ? " · refused" : ""}</td><td className="r small muted num">{p.ms} ms</td></tr>)),
                   ])}</tbody>
                 </table>
               </>

@@ -59,4 +59,7 @@ def parse_feed(content: bytes | str, source: str, topics: dict[str, list[str]], 
 async def fetch_feed(client: httpx.AsyncClient, feed: dict, topics: dict) -> list[dict]:
     resp = await client.get(feed["url"])
     resp.raise_for_status()
-    return parse_feed(resp.content, feed["name"], topics)
+    items = parse_feed(resp.content, feed["name"], topics)
+    for i in items:   # a feed can tag everything it carries ("World"), whatever the words say
+        i["topics"] = list(dict.fromkeys(list(feed.get("tags", [])) + i["topics"]))
+    return items

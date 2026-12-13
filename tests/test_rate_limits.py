@@ -111,6 +111,7 @@ def test_yahoo_extras_failing_do_not_mark_the_news_as_failing(tmp_path, monkeypa
     """Seen live: trending plus six per-stock headline feeds (all Yahoo, all refused) made seven errors, as many as there
     are news feeds, and the header said news was failing although every feed had answered."""
     cfg = load_config()
+    cfg["news"]["feeds"] = cfg["news"]["feeds"][:7]     # as many feeds as there were Yahoo errors that night
     names = [f["name"] for f in cfg["news"]["feeds"]]
 
     async def feed(client, f, topics):

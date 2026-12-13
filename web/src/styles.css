@@ -297,6 +297,7 @@ a:hover { text-decoration-color: var(--ember); }
 .story-title { font-size: 15px; }
 .story-sum { -webkit-line-clamp: 2; font-size: 14px; line-height: 1.5; }
 .story-meta { color: var(--ink-faint); gap: 14px; }
+.story-kind { letter-spacing: .12em; text-transform: uppercase; font-size: 11px; color: var(--ink-muted); }
 
 /* Economy, stats */
 .macro { gap: 14px 20px; }

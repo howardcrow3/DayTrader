@@ -339,7 +339,9 @@ def build_fear_greed(*, vix: list[float], spx: list[float], hy: list[float], nfc
 # the server, because cloud hosts are refused by some sites that answer a home connection.
 # An optional fourth item tunes one check: `plain` sends a plain client user agent (FRED and some
 # government hosts stall browser-like ones), `sec` sends SEC_USER_AGENT, `timeout` overrides 20 s,
-# and `expect` is text the body must contain (some sites answer 200 with a "verify you are human" page).
+# `expect` is text the body must contain (some sites answer 200 with a "verify you are human" page),
+# and `key` names the environment variable holding the site's key and how it is sent ("param:<name>"
+# or "bearer"). A keyed site that refuses us is never reported as working.
 PROBE = [
     ("FRED", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS10&cosd=2026-01-01", "now",
      {"plain": True, "timeout": 75, "expect": "DGS10"}),
@@ -357,7 +359,7 @@ PROBE = [
     ("Polymarket events", gauges.GAMMA_EVENTS + "?limit=1", "markets"),
     ("Kalshi", gauges.KALSHI + "/events?limit=1", "markets"),
     ("Stooq", gauges.STOOQ_DAILY + "?s=es.f&i=d", "markets", {"expect": "Date,Open"}),
-    ("Finnhub", "https://finnhub.io/api/v1/calendar/earnings", "markets"),
+    ("Finnhub", "https://finnhub.io/api/v1/calendar/earnings", "markets", {"key": ("FINNHUB_API_KEY", "param:token")}),
     ("Yahoo Finance", "https://query1.finance.yahoo.com/v8/finance/chart/SPY?range=1d&interval=1h", "markets"),
     ("BIS", "https://stats.bis.org/api/v2/structure/dataflow/BIS/WS_CBPOL/1.0", "markets"),
     ("USGS earthquakes", "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson", "map", {"plain": True}),
@@ -366,7 +368,8 @@ PROBE = [
     ("NASA FIRMS", "https://firms.modaps.eosdis.nasa.gov/api/", "map"),
     ("NWS alerts", "https://api.weather.gov/alerts/active?status=actual&severity=Extreme", "map", {"plain": True}),
     ("UCDP", "https://ucdpapi.pcr.uu.se/api/gedevents/24.1?pagesize=1", "map"),
-    ("Cloudflare Radar", "https://api.cloudflare.com/client/v4/radar/annotations/outages?limit=1", "map"),
+    ("Cloudflare Radar", "https://api.cloudflare.com/client/v4/radar/annotations/outages?limit=1", "map",
+     {"key": ("CLOUDFLARE_API_TOKEN", "bearer")}),
     ("adsb.lol", "https://api.adsb.lol/v2/mil", "map"),
     ("IMF PortWatch", "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services?f=json", "map"),
     ("OFAC sanctions", "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN.XML", "map"),
@@ -389,20 +392,35 @@ async def probe_one(client, name: str, url: str, phase: str, opts: dict | None =
         if not os.environ.get("SEC_USER_AGENT"):
             return {**row, "status": None, "ok": False, "ms": 0, "error": "SEC_USER_AGENT is not set, and the SEC refuses requests without it"}
         headers["User-Agent"] = os.environ["SEC_USER_AGENT"]
+    env, how = opts.get("key") or (None, "")
+    secret = os.environ.get(env) if env else None
+    params = None
+    if secret and how == "bearer":
+        headers["Authorization"] = f"Bearer {secret}"
+    elif secret and how.startswith("param:"):
+        params = {how.split(":", 1)[1]: secret}
     try:
         # headers and the first bytes are enough; never hold a big body
-        async with client.stream("GET", url, headers=headers or None, timeout=opts.get("timeout", 20)) as r:
+        async with client.stream("GET", url, headers=headers or None, params=params, timeout=opts.get("timeout", 20)) as r:
             head = b""
             async for chunk in r.aiter_bytes():
                 head += chunk
                 if len(head) > 20_000:
                     break
-            # 401/403 with a JSON body usually means "reachable, key needed"; a block page is HTML.
-            kind = r.headers.get("content-type", "")
-            reachable = r.status_code < 400 or (r.status_code in (400, 401, 404, 422) and "html" not in kind)
-            row.update(status=r.status_code, ok=reachable, ms=round((time.time() - t0) * 1000))
-            if reachable and opts.get("expect") and opts["expect"].encode() not in head:
-                row.update(ok=False, error="answered, but with a page instead of data (the site gates automated requests)")
+            code, page = r.status_code, "html" in r.headers.get("content-type", "")
+            row.update(status=code, ok=code < 400, ms=round((time.time() - t0) * 1000))
+            if code < 400:
+                if opts.get("expect") and opts["expect"].encode() not in head:
+                    row.update(ok=False, error="answered, but with a page instead of data (the site gates automated requests)")
+            elif env and not secret and code in (400, 401, 403) and not page:
+                # The site answers this server; it only wants a key we have not been given.
+                row.update(needs=env, error=f"reachable, but it needs a key: set {env}")
+            elif env and secret:
+                row.update(error=f"the site refused the key in {env} (status {code})")
+            elif page:
+                row.update(error="answered with a block page (the site gates automated requests)")
+            else:
+                row.update(error=f"answered with an error (status {code})")
     except Exception as e:  # noqa: BLE001
         row.update(status=None, ok=False, ms=round((time.time() - t0) * 1000), error=f"{type(e).__name__}: {e}"[:160])
     return row

@@ -273,25 +273,75 @@ note = "Year over year"
 max_items = 2000
 keep_days = 7
 
+# tier: 1 = an official source publishing its own release, 2 = a major newsroom (the default),
+# 3 = an aggregator. A story ranks by its best source. tags: topics every item from the feed gets.
+# Each of these answered the server when docs/sources_catalog.toml was last checked.
 [[news.feeds]]
 name = "Federal Reserve"
 url = "https://www.federalreserve.gov/feeds/press_all.xml"
+tier = 1
+
+[[news.feeds]]
+name = "Federal Reserve speeches"
+url = "https://www.federalreserve.gov/feeds/speeches.xml"
+tier = 1
+
+[[news.feeds]]
+name = "BLS releases"
+url = "https://www.bls.gov/feed/bls_latest.rss"
+tier = 1
+
+[[news.feeds]]
+name = "BEA releases"
+url = "https://apps.bea.gov/rss/rss.xml"
+tier = 1
+
+[[news.feeds]]
+name = "ECB"
+url = "https://www.ecb.europa.eu/rss/press.html"
+tier = 1
 
 [[news.feeds]]
 name = "CNBC Markets"
 url = "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258"
+tier = 2
 
 [[news.feeds]]
 name = "CNBC Top News"
 url = "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114"
+tier = 2
 
 [[news.feeds]]
 name = "WSJ Markets"
 url = "https://feeds.a.dj.com/rss/RSSMarketsMain.xml"
+tier = 2
 
 [[news.feeds]]
 name = "MarketWatch"
 url = "https://feeds.content.dowjones.io/public/rss/mw_topstories"
+tier = 2
+
+[[news.feeds]]
+name = "MarketWatch real-time"
+url = "https://feeds.content.dowjones.io/public/rss/mw_realtimeheadlines"
+tier = 2
+
+[[news.feeds]]
+name = "Bloomberg Markets"
+url = "https://feeds.bloomberg.com/markets/news.rss"
+tier = 2
+
+[[news.feeds]]
+name = "BBC World"
+url = "https://feeds.bbci.co.uk/news/world/rss.xml"
+tier = 2
+tags = ["World"]
+
+[[news.feeds]]
+name = "Al Jazeera"
+url = "https://www.aljazeera.com/xml/rss/all.xml"
+tier = 2
+tags = ["World"]
 
 # Topic tags: a headline gets a tag when it contains any of the words (case-insensitive).
 [news.topics]
