@@ -21,7 +21,7 @@ import re
 import time
 
 KINDS = ("price", "move", "keyword", "signal")
-SIGNAL_KINDS = ("converge", "topic", "gauge", "odds", "world", "lead")
+SIGNAL_KINDS = ("converge", "topic", "gauge", "odds", "world", "lead", "supply")
 MAX_MONITORS = 40
 MAX_ALERTS = 200
 PER_RUN = 5                    # one monitor cannot flood the list in a single pass

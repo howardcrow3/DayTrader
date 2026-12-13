@@ -10,6 +10,7 @@ import time
 import feedparser
 import httpx
 
+PLAIN_AGENT = "blackumber-dashboard/1.0 (news reader)"
 TAG_RE = re.compile(r"<[^>]+>")
 TICKER_RE = re.compile(r"(?:\$|\b(?:NYSE|NASDAQ|Nasdaq):\s?)([A-Z]{1,5}(?:\.[A-Z])?)\b")
 
@@ -57,7 +58,8 @@ def parse_feed(content: bytes | str, source: str, topics: dict[str, list[str]], 
 
 
 async def fetch_feed(client: httpx.AsyncClient, feed: dict, topics: dict) -> list[dict]:
-    resp = await client.get(feed["url"])
+    # plain = true in config.toml: send an ordinary client name. Some government sites refuse a browser-like one from a server.
+    resp = await client.get(feed["url"], headers={"User-Agent": PLAIN_AGENT} if feed.get("plain") else None)
     resp.raise_for_status()
     items = parse_feed(resp.content, feed["name"], topics)
     for i in items:   # a feed can tag everything it carries ("World"), whatever the words say

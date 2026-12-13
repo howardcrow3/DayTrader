@@ -91,14 +91,14 @@ def _run_world(tmp_path, monkeypatch, handler=fakes.handler):
 def test_world_job_and_api(tmp_path, monkeypatch):
     cfg, store, runner = _run_world(tmp_path, monkeypatch)
     data = runner.data("world")
-    assert data["counts"] == {"USGS": 6, "NASA EONET": 4, "GDACS": 3, "NWS": 3} and data["errors"] == {}
+    assert data["counts"] == {"USGS": 6, "NASA EONET": 4, "GDACS": 3, "NWS": 3, "adsb.lol": 2} and data["errors"] == {}
     assert data["events"] == sorted(data["events"], key=lambda r: -r["time"])
     api = TestClient(create_app(cfg, store, background=False))
     body = api.get("/api/world").json()
     titles = {e["title"] for e in body["events"]}
     assert "Flash Flood Warning" not in titles  # expired, so it is not shown
     assert "Orange drought alert in Southern Africa" not in titles  # older than a week
-    assert len(body["events"]) == 14 and body["layers"]["quake"] == "Earthquakes" and body["age"] < 60
+    assert len(body["events"]) == 16 and body["layers"]["quake"] == "Earthquakes" and body["age"] < 60
     day = api.get("/api/world?hours=24").json()["events"]
     assert {e["title"] for e in day} >= {"Tornado Warning", "Tropical Cyclone Mara"} and len(day) < 14
     assert "world" in [j["name"] for j in api.get("/api/health").json()["jobs"]]
@@ -112,7 +112,7 @@ def test_world_job_survives_dead_sources_and_fails_only_when_all_are_dead(tmp_pa
 
     _, _, runner = _run_world(tmp_path, monkeypatch, some_dead)
     data = runner.data("world")
-    assert set(data["counts"]) == {"USGS", "NASA EONET"} and set(data["errors"]) == {"GDACS", "NWS"}
+    assert set(data["counts"]) == {"USGS", "NASA EONET", "adsb.lol"} and set(data["errors"]) == {"GDACS", "NWS"}
     assert runner.meta["world"]["ok"] is True
     _, _, dead = _run_world(tmp_path / "..", monkeypatch, lambda r: httpx.Response(503))
     assert dead.meta["world"]["ok"] is False

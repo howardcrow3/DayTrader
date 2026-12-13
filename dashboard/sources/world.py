@@ -15,7 +15,8 @@ import httpx
 
 PLAIN_UA = {"User-Agent": f"python-httpx/{httpx.__version__}"}
 LAYERS = {"quake": "Earthquakes", "fire": "Wildfires", "storm": "Storms", "volcano": "Volcanoes",
-          "flood": "Floods", "alert": "Disaster alerts", "weather": "Severe US weather"}
+          "flood": "Floods", "alert": "Disaster alerts", "weather": "Severe US weather", "military": "Military aircraft"}
+ROUTINE = {"military"}   # always there, so never news by itself: left out of signals, risk scores and the event list
 
 
 def _f(v) -> float | None:
@@ -187,7 +188,13 @@ async def fetch_nws(client: httpx.AsyncClient) -> list[dict]:
     return parse_nws(r.json())
 
 
-SOURCES = [("USGS", fetch_quakes, 150), ("NASA EONET", fetch_eonet, 200), ("GDACS", fetch_gdacs, 60), ("NWS", fetch_nws, 80)]
+def _sources():
+    from . import supply   # here, not at the top: supply is optional reading for the other sources
+    return [("USGS", fetch_quakes, 150), ("NASA EONET", fetch_eonet, 200), ("GDACS", fetch_gdacs, 60), ("NWS", fetch_nws, 80),
+            ("adsb.lol", supply.fetch_military, 250)]
+
+
+SOURCES = _sources()
 
 
 def trim(rows: list[dict], cap: int) -> list[dict]:

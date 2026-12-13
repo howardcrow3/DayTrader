@@ -34,9 +34,12 @@ KINDS: list[tuple[str, re.Pattern]] = [(name, re.compile(rx, re.I)) for name, rx
                       r"|housing starts|ism|pmi|durable goods|trade (deficit|balance))\b"),
     ("Legal", r"\b(lawsuit|sues?|sued|settle[sd]?|settlement|antitrust|probe|investigat\w+|indict\w+|fraud|fine[sd]?|subpoena|court|ruling|verdict|class action)\b"),
     ("Policy", r"\b(tariffs?|sanctions?|export (controls?|curbs?|ban)|regulat\w+|executive order|congress|senate|white house|treasury (secretary|department)|sec (chair|rule)|bill|shutdown|budget|tax(es)?)\b"),
-    ("Conflict", r"\b(war|missiles?|air ?strikes?|strikes? on|invasion|invade[sd]?|troops|ceasefire|military|attack(s|ed)?|drone|hostages?|nuclear|coup)\b"),
+    ("Conflict", r"\b(war|missiles?|air ?strikes?|strikes? on|invasion|invade[sd]?|troops|ceasefire|military|attack(s|ed)?|drone|hostages?|nuclear|coup"
+                 r"|blasts?|explosions?|bomb(s|ing|ed)?|shooting|gunm[ae]n|killed|militants?|rebels?|shelling)\b"),
     ("Disaster", r"\b(earthquake|hurricane|typhoon|cyclone|wildfires?|floods?|flooding|tsunami|eruption|outbreak|pandemic)\b"),
     ("Energy", r"\b(opec|crude|oil prices?|natural gas|lng|pipeline|refiner\w+|barrels?)\b"),
+    ("Politics", r"\b(elections?|vote[sd]?|voters?|ballot|president|prime minister|parliament|government|coalition|cabinet|minister|protests?|protesters"
+                 r"|summit|g20|g7|nato|diploma\w+|talks|referendum|republicans?|democrats?|house seats?|campaign|zelenskyy?|putin|xi jinping)\b"),
     ("Markets", r"\b(stocks|wall street|s&p 500|nasdaq|dow|futures|treasur(y|ies)|yields?|bonds?|dollar|bitcoin|crypto|rally|sell-?off|record high)\b"),
 ]]
 

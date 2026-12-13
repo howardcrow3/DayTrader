@@ -23,7 +23,7 @@ from typing import Awaitable, Callable
 
 from . import net
 from .db import Store
-from .sources import fred, gauges, tiingo, world
+from .sources import fred, gauges, tiingo, world, supply
 
 log = logging.getLogger("dashboard.intel")
 Obs = list[tuple[str, float]]
@@ -511,6 +511,8 @@ class Intel:
             Job("predictions", "Prediction markets", self.job_predictions, 600, 2 * H),
             Job("world", "World events map", self.job_world, 900, 3 * H),
             Job("breadth", "Market breadth", self.job_breadth, 900, 3 * H),
+            Job("energy", "Energy prices", self.job_energy, 6 * H, 96 * H),
+            Job("shipping", "Shipping chokepoints", self.job_shipping, 12 * H, 6 * 24 * H),
         ]
 
     # bookkeeping -------------------------------------------------------------
@@ -686,6 +688,14 @@ class Intel:
                 rows.append({"label": i["label"], "unit": "", "etf": i["etf"], "source": "ETF"})  # live quote joined at read time
         return {"rows": rows}
 
+    async def job_energy(self) -> dict:
+        async with net.client(timeout=90) as c:
+            return build_energy(await self.fred_many(c, [e["fred"] for e in ENERGY], days=420))
+
+    async def job_shipping(self) -> dict:
+        async with net.client(timeout=60) as c:
+            return await supply.fetch_chokepoints(c)
+
     async def job_crypto(self) -> dict:
         ids = self.icfg.get("coins") or DEFAULT_COINS
         stable = set(self.icfg.get("stablecoins") or DEFAULT_STABLES)
@@ -843,6 +853,47 @@ class Intel:
         if not counts:
             raise RuntimeError(f"no world event source answered: {errors}")
         return {"events": sorted(events, key=lambda r: -r["time"]), "counts": counts, "errors": errors}
+
+
+# Energy prices on FRED (from the US Energy Information Administration). Daily unless noted.
+ENERGY = [
+    {"fred": "DCOILBRENTEU", "label": "Brent crude", "unit": "$/barrel"},
+    {"fred": "DCOILWTICO", "label": "WTI crude", "unit": "$/barrel"},
+    {"fred": "DHHNGSP", "label": "Natural gas (Henry Hub)", "unit": "$/MMBtu"},
+    {"fred": "GASREGW", "label": "US gasoline, regular", "unit": "$/gallon, weekly"},
+    {"fred": "GASDESW", "label": "US diesel", "unit": "$/gallon, weekly"},
+    {"fred": "DJFUELUSGULF", "label": "Jet fuel (Gulf Coast)", "unit": "$/gallon"},
+    {"fred": "DPROPANEMBTX", "label": "Propane (Mont Belvieu)", "unit": "$/gallon"},
+]
+
+
+def build_energy(series: dict[str, Obs]) -> dict:
+    """Each price with its change over a week, a month and a year (by date, since some series are weekly),
+    plus the gap between Brent and WTI, which widens when crude has trouble leaving the US or reaching Europe."""
+    rows = []
+    for e in ENERGY:
+        obs = series.get(e["fred"]) or []
+        if len(obs) < 2:
+            continue
+        date, price = obs[-1]
+
+        def since(days: int) -> float | None:
+            hit = at_or_before(obs, days_ago(date, days))
+            return round((price / hit[1] - 1) * 100, 2) if hit and hit[1] else None
+
+        rows.append({"id": e["fred"], "label": e["label"], "unit": e["unit"], "price": price, "date": date,
+                     "chg_1w": since(7), "chg_1m": since(30), "chg_1y": since(365), "series": [v for _, v in obs[-120:]]})
+    if not rows:
+        raise ValueError("no energy series had data")
+    by = {r["id"]: r for r in rows}
+    spread = None
+    if "DCOILBRENTEU" in by and "DCOILWTICO" in by:
+        wti = dict(series["DCOILWTICO"])
+        gaps = [(d, round(v - wti[d], 2)) for d, v in series["DCOILBRENTEU"] if d in wti]
+        if gaps:
+            month = at_or_before(gaps, days_ago(gaps[-1][0], 30))
+            spread = {"latest": gaps[-1][1], "date": gaps[-1][0], "month_ago": month[1] if month else None, "series": [g for _, g in gaps[-120:]]}
+    return {"rows": rows, "brent_wti": spread, "as_of": max(r["date"] for r in rows)}
 
 
 DEFAULT_COINS = ["bitcoin", "ethereum", "solana", "ripple", "binancecoin", "dogecoin", "cardano", "chainlink"]
