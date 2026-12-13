@@ -21,6 +21,8 @@ def ran(tmp_path, monkeypatch):
     cfg = load_config()
     store = Store(tmp_path / "t.db")
     store.put("ticker_ciks", {"AAPL": 320193, "JPM": 19617, "TSLA": 1318605, "XOM": 34088})
+    store.put("quotes", {s["symbol"]: {"symbol": s["symbol"], "price": 100.0, "change_pct": 0.3} for s in cfg["sectors"]["items"]})
+    monkeypatch.setenv("LAB_BREADTH_FILE", str(tmp_path / "none.json"))
     runner = intel.Intel(cfg, store)
     asyncio.run(runner.run_once())
     asyncio.run(runner.run(next(j for j in runner.jobs if j.name == "fear_greed")))  # second pass sees AAII and COT
@@ -178,3 +180,35 @@ def test_saved_bls_schedule_feeds_the_calendar_when_the_site_refuses(tmp_path, m
     jobs = [e for e in bls if e["title"].startswith("Employment Situation")]
     assert [e["date"] for e in jobs] == ["2027-01-08", "2027-02-05", "2027-03-05", "2027-04-02", "2027-05-07", "2027-06-04"]
     assert all(e["time"] == "08:30" for e in jobs)
+
+
+def test_breadth_reads_the_labs_file_and_counts_sectors(tmp_path, monkeypatch):
+    import json as _json
+    cfg = load_config()
+    store = Store(tmp_path / "t.db")
+    runner = intel.Intel(cfg, store)
+    job = next(j for j in runner.jobs if j.name == "breadth")
+    monkeypatch.setenv("LAB_BREADTH_FILE", str(tmp_path / "breadth.json"))
+    asyncio.run(runner.run(job))
+    assert runner.meta["breadth"]["ok"] is False and "breadth file" in runner.meta["breadth"]["error"]  # nothing to show yet
+
+    syms = [s["symbol"] for s in cfg["sectors"]["items"]]
+    store.put("quotes", {s: {"symbol": s, "price": 100.0, "change_pct": (1.0 if i < 7 else -0.5)} for i, s in enumerate(syms)}
+              | {syms[0]: {"symbol": syms[0], "price": 100.0, "change_pct": 2.0, "stale": True}})
+    asyncio.run(runner.run(job))
+    b = runner.data("breadth")
+    assert b["market"] is None and "not written" in b["market_missing"]
+    assert b["sectors"]["total"] == len(syms) - 1 and b["sectors"]["up"] == 6  # the stale quote is left out
+    assert b["sectors"]["rows"][0]["change_pct"] == 1.0 and b["sectors"]["rows"][-1]["change_pct"] == -0.5
+
+    day = {"date": "2026-12-11", "universe": 5200, "above50": 61.5, "above200": 58.0, "advancers": 3100, "decliners": 1900, "highs": 140, "lows": 35, "ad_line": 900}
+    (tmp_path / "breadth.json").write_text(_json.dumps({"as_of": "2026-12-11", "universe": 5200, "min_price": 5.0, "latest": day, "history": [day] * 200}))
+    asyncio.run(runner.run(job))
+    b = runner.data("breadth")
+    assert b["market"]["latest"]["above50"] == 61.5 and len(b["market"]["history"]) == 90 and b["market_missing"] is None
+    out = TestClient(create_app(cfg, store, background=False)).get("/api/intel").json()
+    assert out["breadth"]["market"]["universe"] == 5200
+
+    (tmp_path / "breadth.json").write_text("{half a file")
+    asyncio.run(runner.run(job))
+    assert runner.data("breadth")["market"] is None and "could not be read" in runner.data("breadth")["market_missing"]

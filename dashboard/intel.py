@@ -8,8 +8,9 @@ fresh, stale, failing or waiting for a key. Scoring functions are pure and teste
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import datetime as dt
+import hashlib
+import json
 import logging
 import os
 import re
@@ -17,6 +18,7 @@ import shutil
 import statistics
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Awaitable, Callable
 
 from . import net
@@ -437,6 +439,22 @@ def system_stats(db_path: str | None = None) -> dict:
     return out
 
 
+LAB_BREADTH_FILE = "/opt/lab/data/lab/derived/breadth.json"
+
+
+def read_lab_breadth(path: Path, history: int = 90) -> tuple[dict | None, str | None]:
+    """(breadth, None) from the lab's nightly file, or (None, why there is none)."""
+    try:
+        raw = json.loads(path.read_text())
+        latest, hist = raw["latest"], raw["history"][-history:]
+        return {"as_of": raw["as_of"], "universe": raw["universe"], "min_price": raw.get("min_price"),
+                "latest": latest, "history": hist}, None
+    except FileNotFoundError:
+        return None, "the research lab has not written its breadth file yet"
+    except Exception as e:  # noqa: BLE001 - a half-written or odd file must not take the sector view down with it
+        return None, f"the lab's breadth file could not be read ({type(e).__name__})"
+
+
 # --- the job runner ---------------------------------------------------------------------
 @dataclass
 class Job:
@@ -474,6 +492,7 @@ class Intel:
             Job("earnings", "Earnings calendar", self.job_earnings, 12 * H, 48 * H, needs="FINNHUB_API_KEY"),
             Job("predictions", "Prediction markets", self.job_predictions, 600, 2 * H),
             Job("world", "World events map", self.job_world, 900, 3 * H),
+            Job("breadth", "Market breadth", self.job_breadth, 900, 3 * H),
         ]
 
     # bookkeeping -------------------------------------------------------------
@@ -764,6 +783,26 @@ class Intel:
         if not rows:
             raise RuntimeError(f"no prediction markets: {errors}")
         return sorted(rows, key=lambda r: -(r["volume_24h"] or 0))[:40]
+
+    async def job_breadth(self) -> dict:
+        """Two views of how widely a move is shared: the sector funds now, and every listed stock as of the last close.
+
+        The whole-market numbers are worked out nightly by the research lab (lab/breadth.py) and only read here,
+        so this job costs no network calls and almost no memory.
+        """
+        quotes = self.store.get("quotes", {})
+        rows = []
+        for s in self.cfg.get("sectors", {}).get("items", []):
+            q = quotes.get(s["symbol"])
+            if q and not q.get("stale") and q.get("change_pct") is not None:
+                rows.append({"symbol": s["symbol"], "name": s.get("label", s["symbol"]), "change_pct": q["change_pct"]})
+        rows.sort(key=lambda r: -r["change_pct"])
+        sectors = {"up": sum(r["change_pct"] > 0 for r in rows), "down": sum(r["change_pct"] < 0 for r in rows),
+                   "total": len(rows), "rows": rows} if rows else None
+        market, why = read_lab_breadth(Path(os.environ.get("LAB_BREADTH_FILE", LAB_BREADTH_FILE)))
+        if not sectors and not market:
+            raise RuntimeError(f"no sector quotes yet, and {why}")
+        return {"sectors": sectors, "market": market, "market_missing": why}
 
     async def job_world(self) -> dict:
         """Each source stands alone: the map shows whatever answered, and names what did not."""

@@ -8,7 +8,8 @@
   test FILE        evaluate one strategy file, record nothing
   run              test every strategy file not yet in the ledger, record it
   report           print and store the ledger summary
-  nightly          backfill if missing, update, fill-delisted, run, report
+  nightly          backfill if missing, update, fill-delisted, run, report, breadth
+  breadth          market breadth from the stored bars, for the dashboard
   status           what is stored: bars per year, insider quarters, ledger
   drop-data-errors remove ledger entries recorded only because price data was missing
 """
@@ -21,7 +22,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import data, ledger, runner, settings as settings_mod
+from . import breadth, data, ledger, runner, settings as settings_mod
 from .store import from_settings
 
 
@@ -77,6 +78,9 @@ def main(argv: list[str] | None = None) -> int:
             print(e["file"], e["verdict"], [f["gate"] for f in e.get("failed", [])])
     elif cmd == "report":
         print(runner.write_summary(store))
+    elif cmd == "breadth":
+        out = breadth.write(store, s.data_dir)
+        print(json.dumps(out["latest"]) if out else "not enough bars stored yet")
     elif cmd == "status":
         for year in data.stored_years(store) or []:
             keys = data.bar_keys(store, year)
@@ -110,6 +114,10 @@ def main(argv: list[str] | None = None) -> int:
         runner.run_new(store, s)
         runner.write_summary(store)
         print(f"ledger: {len(ledger.load(store))} entries")
+        try:
+            breadth.write(store, s.data_dir)  # for the dashboard; never a reason to fail the night
+        except Exception:
+            logging.getLogger("lab").exception("breadth failed")
     else:
         ap.error(f"unknown command {cmd}")
     return 0

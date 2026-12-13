@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { Aaii, CotRow, Crypto, Curve, Debt, FearGreed, Fx, IntelData, JobState, Regime, Stress } from "../api";
+import type { Aaii, Breadth, CotRow, Crypto, Curve, Debt, FearGreed, Fx, IntelData, JobState, Regime, Stress } from "../api";
 import { useOpenDetail } from "../detail";
 import { ago, compact, fmtChange, fmtDate, fmtPrice } from "../format";
 import { Panel } from "./Panel";
@@ -106,12 +106,56 @@ function RegimeView({ r }: { r: Regime }) {
   );
 }
 
-export function Mood({ data }: { data?: IntelData }) {
-  const [tab, setTab] = useState<"fg" | "regime">("fg");
+/** Two-sided bar: how a count splits between a good side and a bad side. */
+function Split({ left, right, leftLabel, rightLabel }: { left: number; right: number; leftLabel: string; rightLabel: string }) {
+  const total = left + right || 1;
   return (
-    <Panel title="Market mood" right={<Tabs tabs={[["fg", "Fear & greed"], ["regime", "Regime"]]} value={tab} onChange={setTab} />}>
-      {tab === "fg" ? (data?.fear_greed ? <FearGreedView fg={data.fear_greed} /> : null) : (data?.regime ? <RegimeView r={data.regime} /> : null)}
-      <Age data={data} job={tab === "fg" ? "fear_greed" : "regime"} />
+    <div className="split" role="img" aria-label={`${left} ${leftLabel}, ${right} ${rightLabel}`}>
+      <span className="num up">{compact(left)}</span>
+      <span className="split-track"><span className="split-up" style={{ width: `${(left / total) * 100}%` }} /></span>
+      <span className="num down">{compact(right)}</span>
+      <span className="split-names muted"><span>{leftLabel}</span><span>{rightLabel}</span></span>
+    </div>
+  );
+}
+
+function BreadthView({ b }: { b: Breadth }) {
+  const m = b.market, s = b.sectors, open = useOpenDetail();
+  const share = (v: number | null, label: string) => v != null && (
+    <li><span className="bar-name">{label}</span>
+      <span className="bar-track"><span className={`bar-fill ${fgTone(v)}`} style={{ width: `${Math.max(v, 2)}%` }} /><span className="bar-tick" style={{ left: "50%" }} /></span>
+      <span className="num bar-val">{v.toFixed(0)}%</span></li>);
+  return (
+    <>
+      {m ? (
+        <>
+          <p className="hint">{compact(m.universe)} listed stocks and funds priced ${m.min_price ?? 5} or more, at the close on {fmtDate(m.as_of)}.</p>
+          <ul className="bars wide breadth-bars">{share(m.latest.above50, "Above 50-day")}{share(m.latest.above200, "Above 200-day")}</ul>
+          <Split left={m.latest.advancers} right={m.latest.decliners} leftLabel="advancing" rightLabel="declining" />
+          <Split left={m.latest.highs} right={m.latest.lows} leftLabel="new 52-week highs" rightLabel="new lows" />
+          {m.history.length > 5 && <><p className="hint breadth-cap">Share above the 50-day average, last {m.history.length} sessions</p>
+            <Line values={m.history.map((h) => h.above50 ?? 0)} tone="series" height={34} /></>}
+        </>
+      ) : <p className="hint">Whole-market breadth appears here after the research lab's nightly run. Until then, the sector view below.</p>}
+      {s && (
+        <>
+          <div className="verdict"><span className={`verdict-word ${s.up > s.down ? "up" : s.up < s.down ? "down" : "flat"}`}>{s.up} of {s.total}</span><span className="muted">sectors higher today</span></div>
+          <ul className="chips plain-list">{s.rows.map((r) => (
+            <li key={r.symbol}><button className="chip" onClick={() => open({ kind: "quote", symbol: r.symbol, label: `${r.name} (${r.symbol})` })}>{r.name} <span className={`num ${cls(r.change_pct)}`}>{pct(r.change_pct, 1)}</span></button></li>))}</ul>
+        </>
+      )}
+    </>
+  );
+}
+
+export function Mood({ data }: { data?: IntelData }) {
+  const [tab, setTab] = useState<"fg" | "regime" | "breadth">("fg");
+  return (
+    <Panel title="Market mood" right={<Tabs tabs={[["fg", "Fear & greed"], ["regime", "Regime"], ["breadth", "Breadth"]]} value={tab} onChange={setTab} />}>
+      {tab === "fg" && data?.fear_greed && <FearGreedView fg={data.fear_greed} />}
+      {tab === "regime" && data?.regime && <RegimeView r={data.regime} />}
+      {tab === "breadth" && data?.breadth && <BreadthView b={data.breadth} />}
+      <Age data={data} job={tab === "fg" ? "fear_greed" : tab} />
     </Panel>
   );
 }

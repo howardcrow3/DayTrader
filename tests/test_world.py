@@ -101,7 +101,7 @@ def test_world_job_and_api(tmp_path, monkeypatch):
     assert len(body["events"]) == 14 and body["layers"]["quake"] == "Earthquakes" and body["age"] < 60
     day = api.get("/api/world?hours=24").json()["events"]
     assert {e["title"] for e in day} >= {"Tornado Warning", "Tropical Cyclone Mara"} and len(day) < 14
-    assert api.get("/api/health").json()["jobs"][-1]["name"] == "world"
+    assert "world" in [j["name"] for j in api.get("/api/health").json()["jobs"]]
 
 
 def test_world_job_survives_dead_sources_and_fails_only_when_all_are_dead(tmp_path, monkeypatch):

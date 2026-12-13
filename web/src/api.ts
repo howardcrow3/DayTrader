@@ -101,11 +101,17 @@ export interface Filing { id: string; form: string; company: string; cik: number
 export interface Earning { symbol: string; date: string; hour: string; eps_est: number | null; eps: number | null; rev_est: number | null; rev: number | null; watched: boolean }
 export interface Prediction { id: string; source?: string; title: string; url: string; volume_24h: number | null; volume: number | null; end: string | null; markets: number; lead: { question: string; yes: number; outcome: string; chg_1d: number | null; volume_24h: number }; tags: string[] }
 export type JobState = "fresh" | "stale" | "failing" | "pending" | "needs_key";
+export interface BreadthDay { date: string; universe: number; above50: number | null; above200: number | null; advancers: number; decliners: number; highs: number; lows: number; ad_line: number }
+export interface Breadth {
+  sectors: { up: number; down: number; total: number; rows: { symbol: string; name: string; change_pct: number }[] } | null;
+  market: { as_of: string; universe: number; min_price: number | null; latest: BreadthDay; history: BreadthDay[] } | null;
+  market_missing: string | null;
+}
 export interface IntelData {
   curve: Curve | null; stress: Stress | null; debt: Debt | null; fx: Fx | null; rates: { rows: BankRate[] } | null;
   commodities: { rows: Commodity[] } | null; crypto: Crypto | null; crypto_fng: { value: number; label: string; series: number[] } | null;
   cot: { as_of: string; rows: CotRow[] } | null; aaii: Aaii | null; regime: Regime | null; fear_greed: FearGreed | null;
-  filings: Filing[] | null; earnings: Earning[] | null; predictions: Prediction[] | null;
+  filings: Filing[] | null; earnings: Earning[] | null; predictions: Prediction[] | null; breadth: Breadth | null;
   btc_etfs: { symbol: string; quote: Quote | null }[];
   ages: Record<string, number | null>; states: Record<string, JobState>;
 }

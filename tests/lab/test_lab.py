@@ -409,3 +409,36 @@ def test_fill_stops_at_tiingo_hourly_cap(tmp_path, monkeypatch):
     data.fill_delisted(store, syms, "db", tiingo_token="t", tiingo_per_hour=3, tiingo_per_day=5,
                        now=1_004_000.0)
     assert got[3:] == ["S3", "S4"]             # next hour, but the daily cap of 5 stops it
+
+
+# -- breadth -----------------------------------------------------------------
+def test_breadth_counts_each_measure():
+    from lab import breadth
+    idx = pd.bdate_range("2025-01-01", periods=300)
+    up = pd.Series(np.linspace(10, 40, 300), index=idx)          # rising all year: above both averages, new high
+    down = pd.Series(np.linspace(40, 10, 300), index=idx)        # falling all year: below both, new low
+    close = pd.DataFrame({f"U{i}": up * (1 + i / 100) for i in range(15)} | {f"D{i}": down * (1 + i / 100) for i in range(10)}
+                         | {"PENNY": pd.Series(np.linspace(1, 2, 300), index=idx)})  # rising, but under the price floor
+    out = breadth.compute(close, min_price=5.0, history=30)
+    last = out["latest"]
+    assert out["as_of"] == idx[-1].date().isoformat() and len(out["history"]) == 30
+    assert last["universe"] == 25 and last["advancers"] == 15 and last["decliners"] == 10
+    assert last["above50"] == 60.0 and last["above200"] == 60.0
+    assert last["highs"] == 15 and last["lows"] == 10
+    assert out["history"][-1]["ad_line"] - out["history"][-2]["ad_line"] == 5
+
+
+def test_breadth_needs_history_and_reads_back_from_the_store(tmp_path):
+    from lab import breadth
+    assert breadth.compute(prices(n_days=30)) is None
+    store = Store(tmp_path)
+    close = prices(n_days=400, n_sym=30, start="2025-06-02")
+    bars = close.stack().rename("close").reset_index()
+    bars.columns = ["date", "symbol", "close"]
+    bars["date"] = bars["date"].dt.date.astype(str)
+    bars["open"] = bars["close"]
+    for year, part in bars.groupby(bars["date"].str[:4]):
+        store.put_frame(f"bars/alpaca/{year}/p0000.parquet", part)
+    out = breadth.write(store, tmp_path, today=close.index[-1].date(), min_price=5.0)
+    assert out["universe"] == 30 and store.get_json(breadth.KEY)["as_of"] == out["as_of"]
+    assert (tmp_path / breadth.KEY).exists()
