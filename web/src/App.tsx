@@ -110,7 +110,7 @@ export function App() {
   return (
     <DetailContext.Provider value={setDetail}>
       <header className="top">
-        <div className="brand"><span className="logo">◆</span> Blackumber</div>
+        <div className="brand"><span className="logo">◆</span>Blackumber</div>
         {session && <span className={`pill ${session[1]}`}><span className="dot" />{session[0]}</span>}
         <span className="clock num">{now.toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit", second: "2-digit" })} ET</span>
         <form className="search" onSubmit={search} role="search">
@@ -119,7 +119,7 @@ export function App() {
         <div className="status">
           {error ? <span className="down">Server unreachable</span>
             : failing.length ? <span className="warn" title={failing.map((k) => `${k}: ${data?.status[k].error ?? ""}`).join("\n")}>⚠ {failing.join(", ")} failing</span>
-            : data ? <span className="muted">Updated {ago(dataUpdatedAt / 1000)}</span> : <span className="muted">Loading…</span>}
+            : data ? <span className="muted">Updated {ago(dataUpdatedAt / 1000)}</span> : <span className="redact w8 loading" aria-label="Loading" />}
           <button className={`ghost ${unwell ? "warn" : ""}`} onClick={() => setHealth(true)} title="Freshness of every data source, and the server's memory and disk">
             Data health{unwell ? ` · ${unwell}` : ""}
           </button>
@@ -128,7 +128,7 @@ export function App() {
         </div>
       </header>
       {narrow ? <div className="stack">{PHONE_ORDER.map((k) => panels.find((p) => p.key === k))}</div> : (
-        <Grid className="grid" layouts={layouts} breakpoints={BREAKPOINTS} cols={COLS} rowHeight={30} margin={[12, 12]}
+        <Grid className="grid" layouts={layouts} breakpoints={BREAKPOINTS} cols={COLS} rowHeight={30} margin={[28, 28]}
           draggableHandle=".drag-handle" onLayoutChange={onLayout} compactType="vertical">
           {panels}
         </Grid>
