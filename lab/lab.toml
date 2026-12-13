@@ -5,6 +5,8 @@
 # Local cache. Everything written here is also uploaded to S3 when
 # LAB_S3_BUCKET is set, and read back from S3 when the local copy is missing.
 data_dir = "data/lab"
+# false: keep nothing on local disk, read and write S3 only (set LAB_KEEP_LOCAL=0)
+keep_local = true
 prefix = "lab"
 
 [data]

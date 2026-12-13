@@ -34,6 +34,7 @@ class Settings:
     alpaca_key: str | None
     alpaca_secret: str | None
     sec_user_agent: str | None
+    keep_local: bool = True
     raw: dict = field(default_factory=dict)
 
 
@@ -52,5 +53,7 @@ def load(config: Path | None = None) -> Settings:
         alpaca_key=os.environ.get("ALPACA_KEY_ID"),
         alpaca_secret=os.environ.get("ALPACA_SECRET_KEY"),
         sec_user_agent=os.environ.get("SEC_USER_AGENT"),
+        keep_local=os.environ.get("LAB_KEEP_LOCAL", str(raw["store"].get("keep_local", True))).lower()
+        not in ("0", "false", "no"),
         raw=raw,
     )

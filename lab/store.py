@@ -15,10 +15,13 @@ import pandas as pd
 
 
 class Store:
-    def __init__(self, root: Path, bucket: str | None = None, prefix: str = "lab", client=None):
+    def __init__(self, root: Path, bucket: str | None = None, prefix: str = "lab", client=None,
+                 keep_local: bool = True):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.bucket = bucket
+        # With a bucket and keep_local off, nothing is kept on disk: small servers.
+        self.keep_local = keep_local or not bucket
         self.prefix = prefix.strip("/")
         self._s3 = client
         if bucket and client is None:
@@ -36,7 +39,8 @@ class Store:
 
     # -- bytes -------------------------------------------------------------
     def put_bytes(self, key: str, data: bytes) -> None:
-        self._local(key).write_bytes(data)
+        if self.keep_local:
+            self._local(key).write_bytes(data)
         if self.bucket:
             self._s3.put_object(Bucket=self.bucket, Key=self._s3key(key), Body=data)
 
@@ -50,12 +54,24 @@ class Store:
             except self._s3.exceptions.NoSuchKey:
                 return None
             data = obj["Body"].read()
-            self._local(key).write_bytes(data)
+            if self.keep_local:
+                self._local(key).write_bytes(data)
             return data
         return None
 
     def exists(self, key: str) -> bool:
-        return self.get_bytes(key) is not None
+        if (self.root / key).exists():
+            return True
+        if not self.bucket:
+            return False
+        try:
+            self._s3.head_object(Bucket=self.bucket, Key=self._s3key(key))
+            return True
+        except Exception as e:  # botocore ClientError 404, or the test double's NoSuchKey
+            code = str(getattr(e, "response", {}).get("Error", {}).get("Code", ""))
+            if code in ("404", "NoSuchKey", "NotFound") or isinstance(e, self._s3.exceptions.NoSuchKey):
+                return False
+            raise
 
     def keys(self, prefix: str) -> list[str]:
         found = {str(p.relative_to(self.root)) for p in (self.root / prefix).rglob("*") if p.is_file()} \
@@ -94,4 +110,4 @@ class Store:
 
 
 def from_settings(s) -> Store:
-    return Store(s.data_dir, s.bucket, s.prefix)
+    return Store(s.data_dir, s.bucket, s.prefix, keep_local=s.keep_local)

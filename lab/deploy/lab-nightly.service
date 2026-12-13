@@ -9,6 +9,7 @@ User=daytrader
 Group=daytrader
 WorkingDirectory=/opt/lab
 EnvironmentFile=/opt/lab/branch.env
+Environment=PIP_NO_CACHE_DIR=1
 ExecStartPre=/usr/bin/git -C /opt/lab fetch -q origin ${LAB_BRANCH}
 ExecStartPre=/usr/bin/git -C /opt/lab checkout -q -B ${LAB_BRANCH} FETCH_HEAD
 ExecStartPre=/opt/lab/.venv/bin/pip install -q -r /opt/lab/lab/requirements.txt

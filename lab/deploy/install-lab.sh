@@ -18,16 +18,18 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 apt-get install -y -q git python3-venv >/dev/null
 id daytrader >/dev/null 2>&1 || useradd --system --home /opt/daytrader --shell /usr/sbin/nologin daytrader
 
+# /opt/lab belongs to daytrader; git refuses a repo owned by another user.
+GIT="git -c safe.directory=/opt/lab"
 if [ -d /opt/lab/.git ]; then
-  git -C /opt/lab fetch -q origin "$BRANCH"
-  git -C /opt/lab checkout -q -B "$BRANCH" FETCH_HEAD
+  $GIT -C /opt/lab fetch -q origin "$BRANCH"
+  $GIT -C /opt/lab checkout -q -B "$BRANCH" FETCH_HEAD
 else
   git clone -q --branch "$BRANCH" "$REPO" /opt/lab
 fi
 mkdir -p /opt/lab/data
 python3 -m venv /opt/lab/.venv
-/opt/lab/.venv/bin/pip install -q --upgrade pip
-/opt/lab/.venv/bin/pip install -q -r /opt/lab/lab/requirements.txt
+/opt/lab/.venv/bin/pip install -q --no-cache-dir --upgrade pip
+/opt/lab/.venv/bin/pip install -q --no-cache-dir -r /opt/lab/lab/requirements.txt
 
 # Alpaca keys and SEC_USER_AGENT always follow the dashboard's .env, so
 # re-running this after push-secrets.sh picks up new keys.
@@ -37,8 +39,9 @@ if [ -f /opt/daytrader/.env ]; then
   grep -E '^(ALPACA_KEY_ID|ALPACA_SECRET_KEY|SEC_USER_AGENT)=' /opt/daytrader/.env >> /opt/lab/.env || true
 fi
 if [ -n "$BUCKET" ]; then
-  sed -i '/^LAB_S3_BUCKET=/d' /opt/lab/.env
-  echo "LAB_S3_BUCKET=$BUCKET" >> /opt/lab/.env
+  sed -i -E '/^(LAB_S3_BUCKET|LAB_KEEP_LOCAL)=/d' /opt/lab/.env
+  # small disk: history lives in S3 only, nothing cached under /opt/lab/data
+  printf 'LAB_S3_BUCKET=%s\nLAB_KEEP_LOCAL=0\n' "$BUCKET" >> /opt/lab/.env
 fi
 echo "LAB_BRANCH=$BRANCH" > /opt/lab/branch.env
 chown -R daytrader:daytrader /opt/lab

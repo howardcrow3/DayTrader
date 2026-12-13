@@ -9,6 +9,8 @@ their bars is what `python -m lab check-delisted` finds out.
 """
 from __future__ import annotations
 
+import logging
+import re
 import time
 
 import httpx
@@ -17,6 +19,14 @@ import pandas as pd
 DATA = "https://data.alpaca.markets/v2/stocks/bars"
 ASSETS = "https://paper-api.alpaca.markets/v2/assets"
 COLUMNS = ["date", "symbol", "open", "high", "low", "close", "volume"]
+# Real tickers only: the asset list also carries CUSIP-like ids (0029900E0)
+# that make the bars endpoint reject a whole batch.
+TICKER = re.compile(r"^[A-Z][A-Z.\-]{0,9}$")
+log = logging.getLogger("lab.alpaca")
+
+
+def valid(symbol: str) -> bool:
+    return bool(TICKER.match(symbol))
 
 
 def headers(key: str, secret: str) -> dict:
@@ -41,7 +51,8 @@ def parse_bars(payload: dict) -> pd.DataFrame:
 
 def parse_assets(payload: list) -> pd.DataFrame:
     rows = [(from_alpaca(a["symbol"]), a.get("name") or "", a.get("exchange") or "", a.get("status") or "",
-             bool(a.get("tradable"))) for a in payload if a.get("class", "us_equity") == "us_equity"]
+             bool(a.get("tradable"))) for a in payload
+            if a.get("class", "us_equity") == "us_equity" and valid(a.get("symbol", ""))]
     return pd.DataFrame(rows, columns=["symbol", "name", "exchange", "status", "tradable"])
 
 
@@ -71,6 +82,23 @@ class Client:
         return parse_assets(self._get(ASSETS, {"status": status, "asset_class": "us_equity"}))
 
     def bars(self, symbols: list[str], start: str, end: str) -> pd.DataFrame:
+        """Bars for a batch; a batch the API rejects (400) is split until the bad symbols are found and skipped."""
+        symbols = [s for s in symbols if valid(to_alpaca(s))]
+        if not symbols:
+            return pd.DataFrame(columns=COLUMNS)
+        try:
+            return self._bars(symbols, start, end)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code != 400:
+                raise
+            if len(symbols) == 1:
+                log.warning("skipping %s: %s", symbols[0], e.response.text[:200])
+                return pd.DataFrame(columns=COLUMNS)
+            mid = len(symbols) // 2
+            return pd.concat([self.bars(symbols[:mid], start, end), self.bars(symbols[mid:], start, end)],
+                             ignore_index=True)
+
+    def _bars(self, symbols: list[str], start: str, end: str) -> pd.DataFrame:
         frames, token = [], None
         params = {"symbols": ",".join(to_alpaca(s) for s in symbols), "timeframe": "1Day", "start": start,
                   "end": end, "adjustment": "all", "feed": "sip", "limit": 10000}

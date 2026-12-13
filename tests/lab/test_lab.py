@@ -156,6 +156,11 @@ class FakeS3:
     def put_object(self, Bucket, Key, Body):
         self.objects[Key] = Body
 
+    def head_object(self, Bucket, Key):
+        if Key not in self.objects:
+            raise self.exceptions.NoSuchKey()
+        return {}
+
     def get_object(self, Bucket, Key):
         if Key not in self.objects:
             raise self.exceptions.NoSuchKey()
@@ -236,3 +241,31 @@ def test_a_real_edge_can_pass():
     dsr = stats.deflated_sharpe(res["oos_returns"], 10)
     verdict = gates.judge(res, dsr)
     assert verdict["verdict"] == "PASS", verdict
+
+
+def test_store_s3_only_keeps_nothing_on_disk(tmp_path):
+    s3 = FakeS3()
+    st = Store(tmp_path / "c", "bucket", "lab", client=s3, keep_local=False)
+    st.put_frame("bars/alpaca/2021.parquet", pd.DataFrame({"x": [1]}))
+    assert st.exists("bars/alpaca/2021.parquet") and not st.exists("bars/alpaca/1999.parquet")
+    assert list(st.get_frame("bars/alpaca/2021.parquet")["x"]) == [1]
+    assert not any((tmp_path / "c").rglob("*.parquet"))
+
+
+def test_alpaca_skips_bad_symbols_in_a_rejected_batch():
+    import httpx
+    asked = []
+
+    def handler(request):
+        syms = request.url.params["symbols"].split(",")
+        asked.append(syms)
+        if "BADX" in syms:
+            return httpx.Response(400, json={"message": "invalid symbol: BADX"})
+        return httpx.Response(200, json={"bars": {s: [{"t": "2020-01-02T05:00:00Z", "o": 1, "h": 1, "l": 1,
+                                                        "c": 1, "v": 1}] for s in syms}})
+
+    c = alpaca_bars.Client("k", "s", per_minute=60000, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    df = c.bars(["AAA", "BADX", "CCC", "DDD", "0029900E0"], "2020-01-01", "2020-01-03")
+    assert sorted(df["symbol"]) == ["AAA", "CCC", "DDD"]
+    assert all("0029900E0" not in a for a in asked)  # CUSIP-like ids never sent
+    assert not alpaca_bars.valid("0029900E0") and alpaca_bars.valid("BRK.B")
