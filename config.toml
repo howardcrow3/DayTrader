@@ -106,6 +106,10 @@ items = [
 # The set rotates by itself every news refresh.
 [trending]
 count = 10
+# Yahoo's trending list and per-stock headline feeds. Yahoo refuses these from cloud servers (429 every
+# time, seen on the hosted site), so they are off; the list is then built from which stocks the news
+# is about. Set true, or TRENDING_YAHOO=1 in .env, when running from a home connection.
+yahoo = false
 # Fetch per-stock Yahoo headlines for this many of the top names.
 headlines_for_top = 6
 
@@ -263,6 +267,8 @@ transform = "yoy"
 unit = "%"
 note = "Year over year"
 
+# Left out because they refuse or no longer exist: BLS's feed (403 from cloud servers; its releases
+# still reach the Calendar from the saved schedule) and Yahoo Finance's rssindex (404).
 [news]
 max_items = 2000
 keep_days = 7
@@ -270,10 +276,6 @@ keep_days = 7
 [[news.feeds]]
 name = "Federal Reserve"
 url = "https://www.federalreserve.gov/feeds/press_all.xml"
-
-[[news.feeds]]
-name = "BLS"
-url = "https://www.bls.gov/feed/bls_latest.xml"
 
 [[news.feeds]]
 name = "CNBC Markets"
@@ -290,10 +292,6 @@ url = "https://feeds.a.dj.com/rss/RSSMarketsMain.xml"
 [[news.feeds]]
 name = "MarketWatch"
 url = "https://feeds.content.dowjones.io/public/rss/mw_topstories"
-
-[[news.feeds]]
-name = "Yahoo Finance"
-url = "https://finance.yahoo.com/news/rssindex"
 
 # Topic tags: a headline gets a tag when it contains any of the words (case-insensitive).
 [news.topics]

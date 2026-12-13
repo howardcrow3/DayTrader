@@ -126,6 +126,7 @@ def test_yahoo_extras_failing_do_not_mark_the_news_as_failing(tmp_path, monkeypa
     monkeypatch.setattr(refresh.trending, "fetch_headlines", refused)
     cfg["quotes"]["watchlist"] = []
     cfg["stories"]["summaries"] = False
+    cfg["trending"]["yahoo"] = True
     store = Store(tmp_path / "t.db")
     r = refresh.Refresher(cfg, store)
     asyncio.run(r.refresh_news())
@@ -139,3 +140,32 @@ def test_yahoo_extras_failing_do_not_mark_the_news_as_failing(tmp_path, monkeypa
     monkeypatch.setattr(refresh.news, "fetch_feed", dead)
     asyncio.run(r.refresh_news())
     assert store.get("status")["news"]["ok"] is False                               # every real feed down is still a failure
+
+
+def test_yahoo_trending_calls_are_off_unless_asked_for(tmp_path, monkeypatch):
+    cfg = load_config()
+    assert cfg["trending"]["yahoo"] is False
+    assert {"BLS", "Yahoo Finance"}.isdisjoint(f["name"] for f in cfg["news"]["feeds"]) and len(cfg["news"]["feeds"]) >= 5
+    calls = []
+
+    async def feed(client, f, topics):
+        return [{"id": f["name"], "source": f["name"], "title": "Chip stocks rally $NVDA", "link": None, "summary": "",
+                 "published": __import__("time").time(), "topics": [], "tickers": ["NVDA"]}]
+
+    async def yahoo(*a, **k):
+        calls.append(a[1:] or "trending")
+        return [] if len(a) == 1 else b"<rss><channel></channel></rss>"
+
+    monkeypatch.setattr(refresh.news, "fetch_feed", feed)
+    monkeypatch.setattr(refresh.trending, "fetch_trending", yahoo)
+    monkeypatch.setattr(refresh.trending, "fetch_headlines", yahoo)
+    monkeypatch.delenv("TRENDING_YAHOO", raising=False)
+    cfg["quotes"]["watchlist"] = []
+    cfg["stories"]["summaries"] = False
+    store = Store(tmp_path / "t.db")
+    asyncio.run(refresh.Refresher(cfg, store).refresh_news())
+    assert calls == [] and store.get("status")["news"] == {**store.get("status")["news"], "ok": True, "errors": {}}
+    assert [t["symbol"] for t in store.get("trending")] == ["NVDA"]            # the list still fills from the news itself
+    monkeypatch.setenv("TRENDING_YAHOO", "1")
+    asyncio.run(refresh.Refresher(cfg, store).refresh_news())
+    assert "trending" in calls and len(calls) == 2                             # the trending list, then NVDA's headlines
