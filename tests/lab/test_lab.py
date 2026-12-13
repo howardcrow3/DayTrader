@@ -469,3 +469,22 @@ def test_fill_retries_an_empty_symbol_under_its_alias(tmp_path, monkeypatch):
     monkeypatch.setattr(dolthub, "bars", lambda *a, **k: None)
     fill = data.fill_delisted(store, ["BBBY"], "db", tiingo_token="t", aliases={"BBBY": "BBBYQ"})
     assert asked == ["BBBYQ"] and list(fill["symbol"]) == ["BBBY"]
+
+
+def test_trim_fill_cuts_after_delisting_but_keeps_the_crash():
+    from lab import data
+    days = pd.bdate_range("2023-01-02", periods=200).strftime("%Y-%m-%d")
+    frc = pd.DataFrame({"date": days, "symbol": "FRC", "close": [30.0] * 80 + [3.0] * 120})
+    frc[["open", "high", "low", "volume"]] = 1.0
+    out = data.trim_fill(frc, {"FRC": days[80]})
+    assert len(out) == 80 + data.TAIL_DAYS and out["close"].iloc[-1] == 3.0   # the crash stays in
+
+
+def test_trim_fill_penny_rule_and_untouched_names():
+    from lab import data
+    days = pd.bdate_range("2020-01-01", periods=300).strftime("%Y-%m-%d")
+    shell = pd.DataFrame({"date": days, "symbol": "ZZZ", "close": [10.0] * 100 + [0.2] * 200})
+    ok = pd.DataFrame({"date": days, "symbol": "OK", "close": [10.0] * 290 + [0.5] * 10})
+    out = data.trim_fill(pd.concat([shell, ok]), {})
+    assert (out["symbol"] == "ZZZ").sum() == 100 + data.PENNY_DAYS + data.TAIL_DAYS
+    assert (out["symbol"] == "OK").sum() == 300                # under $1 for only 10 days: kept

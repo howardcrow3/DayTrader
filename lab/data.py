@@ -176,6 +176,48 @@ def alpaca_symbols(store: Store) -> set[str]:
     return out
 
 
+TAIL_DAYS = 5          # trading days kept after a delisting: the first post-delisting prints show the crash
+PENNY, PENNY_DAYS = 1.0, 30
+
+
+def _delisted_on() -> dict[str, str]:
+    import tomllib
+    from .settings import LAB_DIR
+    with open(LAB_DIR / "lab.toml", "rb") as f:
+        return dict(tomllib.load(f).get("data", {}).get("delisted_on", {}))
+
+
+def trim_fill(fill: pd.DataFrame, delisted_on: dict[str, str] | None = None) -> pd.DataFrame:
+    """Cuts each filled symbol a few days after it left its exchange.
+
+    Tiingo keeps quoting a failed company's shares on the OTC market for years
+    (FRCB, SIVBQ), and those quotes aren't the listed stock a strategy could
+    trade. A known delisting date wins; otherwise a stock that closed below $1
+    for 30 trading days in a row and never recovered is taken as delisted at
+    the end of that run (the exchanges' own rule). TAIL_DAYS rows past the cut
+    are kept so the price a holder could actually get out at, the crash, is in
+    the data: cutting at the last listed close would hide the loss.
+    """
+    if fill is None or fill.empty:
+        return fill
+    delisted_on = _delisted_on() if delisted_on is None else delisted_on
+    out = []
+    for sym, g in fill.groupby(fill["symbol"].astype(str), sort=False):
+        g = g.sort_values("date")
+        dates = g["date"].astype(str).to_numpy()
+        cut = None
+        if sym in delisted_on:
+            cut = int(np.searchsorted(dates, str(delisted_on[sym])))
+        else:
+            low = (g["close"].to_numpy() < PENNY)
+            if low.any() and low[-1]:
+                start = len(low) - int(np.argmin(low[::-1])) if not low.all() else 0
+                if len(low) - start >= PENNY_DAYS:
+                    cut = start + PENNY_DAYS
+        out.append(g if cut is None else g.iloc[:cut + TAIL_DAYS])
+    return pd.concat(out, ignore_index=True)
+
+
 def fill_delisted(store: Store, symbols: list[str], db: str, start: str = "2016-01-01",
                   max_symbols: int = 25, tiingo_token: str | None = None, tiingo_budget: int = 200,
                   tiingo_per_hour: int = 20, tiingo_per_day: int = 300,
@@ -236,7 +278,7 @@ def fill_delisted(store: Store, symbols: list[str], db: str, start: str = "2016-
             log.info("dolthub %s: %d rows", sym, len(dolt))
             df = dolt
         if len(df):
-            fill = pd.concat([fill, df], ignore_index=True)
+            fill = pd.concat([fill, trim_fill(df)], ignore_index=True)
             store.put_frame("bars/dolthub/fill.parquet", fill)
         else:
             tried.append(f"{sym}>{aliases[sym]}" if sym in aliases else sym)
@@ -254,7 +296,7 @@ fill_from_dolthub = fill_delisted  # old name
 def coverage(store: Store, symbols: list[str]) -> pd.DataFrame:
     """For each symbol: rows, first and last date, per source."""
     rows = []
-    fill = store.get_frame("bars/dolthub/fill.parquet")
+    fill = trim_fill(store.get_frame("bars/dolthub/fill.parquet"))
     frames = {"alpaca": read_bars(store, stored_years(store), symbols, ["date", "symbol"]),
               "fill": fill[fill["symbol"].isin(symbols)] if fill is not None
               else pd.DataFrame(columns=["symbol", "date"])}
@@ -328,7 +370,7 @@ def load_panel(store: Store, symbols: list[str] | None, start: str, end: str | N
             for key in sorted(bar_keys(store, year)):
                 scatter(_read_part(store, key, cols, names, dates=True))
     have = ~np.isnan(arrays[fields[0]]).all(axis=0)
-    fill = store.get_frame("bars/dolthub/fill.parquet")
+    fill = trim_fill(store.get_frame("bars/dolthub/fill.parquet"))  # config changes apply to stored rows too
     if fill is not None and len(fill):
         missing = [c for c in set(fill["symbol"].astype(str)) if c in col_pos and not have[col_pos[c]]]
         if missing:
