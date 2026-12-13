@@ -378,3 +378,16 @@ a:hover { text-decoration-color: var(--ember); }
 .world .maplibregl-ctrl-group button + button { border-top-color: var(--border); }
 .world .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1) opacity(.7); }
 @media (max-width: 699px) { .world-body { grid-template-columns: 1fr; } .world-map { height: 300px; } .world-list { max-height: 260px; } }
+
+/* World events map, redacted */
+.world-map { border: 0; border-top: 1px solid var(--hairline); border-radius: 0; background: var(--void); }
+.world-list button { border-radius: 0; border-bottom: 1px solid var(--hairline); padding: 7px 4px; }
+.world-list button:hover, .world-list button.on { background: var(--ground-hover); }
+.world-list .dot, .chip.layer .dot { border-radius: 0; transform: rotate(45deg); width: 7px; height: 7px; }
+.chip.layer { border-color: var(--edge); }
+.chip.layer.on { border-color: var(--edge); color: var(--ink); }
+.world .maplibregl-popup-content { background: var(--ground); border: 1px solid var(--hairline); border-radius: 0; box-shadow: none; font-family: var(--font-sans); }
+.world .maplibregl-popup-tip { border-top-color: var(--ground) !important; border-bottom-color: var(--ground) !important; }
+.world .maplibregl-ctrl-group { background: var(--ground); border: 1px solid var(--hairline); border-radius: 0; }
+.world .maplibregl-ctrl-attrib { background: rgb(5 6 8 / .7) !important; color: var(--ink-faint); }
+.world .maplibregl-ctrl-attrib a { color: var(--ink-faint); }
