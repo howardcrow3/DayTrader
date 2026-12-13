@@ -20,3 +20,13 @@ def test_sign_in_buttons_go_to_oauth2_start_and_return_to_the_page_asked_for():
 def test_page_loads_nothing_from_behind_the_login():
     html = WELCOME.read_text()
     assert not re.search(r'(src|href)="/(?!/)', html), "assets under / need a sign-in; inline them instead"
+
+
+def test_macro_good_direction_reaches_overview():
+    """The Economy tiles colour by good/bad news, so every macro series but the Fed target says which way is good."""
+    from dashboard.config import load_config
+    cfg = load_config()
+    good = {m["fred"]: m.get("good") for m in cfg["macro"]}
+    assert good["UNRATE"] == "down" and good["PAYEMS"] == "up"
+    assert good.get("DFEDTARU") is None
+    assert all(v in ("up", "down", None) for v in good.values())
