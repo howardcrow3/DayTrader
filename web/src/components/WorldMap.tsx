@@ -11,7 +11,8 @@ import { ago } from "../format";
 import { Panel } from "./Panel";
 
 // One colour per layer, chosen to stay apart on a dark map and for colour-blind readers.
-const COLORS: Record<string, string> = { quake: "#f5b041", fire: "#ff6b6b", storm: "#6ea8fe", volcano: "#e879f9", flood: "#22d3ee", alert: "#ffffff", weather: "#3ddc84" };
+// Redacted palette: ember for quakes, the system red for fire, soft steps of blue, clay, cyan and green for the rest.
+const COLORS: Record<string, string> = { quake: "#f5b041", fire: "#ff6b6b", storm: "#8fb8ff", volcano: "#d9937f", flood: "#7fd1dc", alert: "#e6e9ef", weather: "#8fd8a8" };
 const WINDOWS: [number, string][] = [[24, "24 hours"], [72, "3 days"], [168, "7 days"]];
 const SEVERITY = ["", "Minor", "Serious", "Severe"];
 
@@ -24,6 +25,8 @@ type Ring = number[][];
 const unwrap = (ring: Ring): Ring =>
   ring.some((p) => p[0] > 150) && ring.some((p) => p[0] < -150) ? ring.map((p) => (p[0] < 0 ? [p[0] + 360, p[1]] : p)) : ring;
 const LAND = feature(topo, topo.objects.countries);
+// Antarctica wraps the whole projection and smears across the bottom; nothing we track happens there.
+LAND.features = LAND.features.filter((f) => String(f.id) !== "010");
 for (const f of LAND.features) {
   const g = f.geometry;
   if (g.type === "Polygon") g.coordinates = g.coordinates.map(unwrap);
@@ -35,14 +38,14 @@ const STYLE: StyleSpecification = {
   version: 8,
   sources: { land: { type: "geojson", data: LAND }, borders: { type: "geojson", data: BORDERS }, events: { type: "geojson", data: { type: "FeatureCollection", features: [] } } },
   layers: [
-    { id: "sea", type: "background", paint: { "background-color": "#0b0e13" } },
-    { id: "land", type: "fill", source: "land", paint: { "fill-color": "#1d2636" } },
-    { id: "borders", type: "line", source: "borders", paint: { "line-color": "#33405a", "line-width": 0.6 } },
+    { id: "sea", type: "background", paint: { "background-color": "#050608" } },
+    { id: "land", type: "fill", source: "land", paint: { "fill-color": "#11141a" } },
+    { id: "borders", type: "line", source: "borders", paint: { "line-color": "#232832", "line-width": 0.6 } },
     { id: "halo", type: "circle", source: "events", filter: ["==", ["get", "severity"], 3],
       paint: { "circle-radius": 13, "circle-color": ["get", "color"], "circle-opacity": 0.18 } },
     { id: "events", type: "circle", source: "events",
       paint: { "circle-radius": ["match", ["get", "severity"], 3, 6.5, 2, 5, 3.5], "circle-color": ["get", "color"],
-               "circle-opacity": 0.9, "circle-stroke-color": "#0b0e13", "circle-stroke-width": 1 } },
+               "circle-opacity": 0.9, "circle-stroke-color": "#050608", "circle-stroke-width": 1 } },
   ],
 };
 
@@ -126,7 +129,7 @@ export default function WorldMap() {
           {broken && <p className="empty">This browser cannot draw the map. The list shows the same events.</p>}
         </div>
         <ol className="world-list">
-          {top.length === 0 && <li className="empty">{data ? "Nothing in this window." : "Loading events…"}</li>}
+          {top.length === 0 && <li className="empty">{data ? <span className="voice">Nothing in this window. The world is <b>quiet.</b></span> : <span className="redact w12 loading" />}</li>}
           {top.map((e) => (
             <li key={e.id}>
               <button className={picked === e.id ? "on" : ""} onClick={() => setPicked(e.id)}>

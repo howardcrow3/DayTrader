@@ -108,7 +108,7 @@ export function App() {
     <div key="economy"><Panel title="Economy"><Economy items={data?.macro ?? []} /></Panel></div>,
     <div key="insiders"><Insiders items={data?.insiders ?? []} status={data?.status ?? {}} /></div>,
     <div key="calendar"><Panel title="Calendar"><Calendar events={data?.calendar ?? []} /></Panel></div>,
-    <div key="world"><Suspense fallback={<Panel title="World events"><p className="empty">Loading the map…</p></Panel>}><WorldMap /></Suspense></div>,
+    <div key="world"><Suspense fallback={<Panel title="World events"><p className="voice">Drawing the <b>map.</b></p></Panel>}><WorldMap /></Suspense></div>,
     <div key="mood"><Mood data={intel} /></div>,
     <div key="rates"><Rates data={intel} /></div>,
     <div key="events"><Events data={intel} /></div>,
