@@ -103,23 +103,29 @@ def test_build_ranks_everything_survives_a_bad_rule_and_serves_it(tmp_path):
     assert [s["id"] for s in body["signals"]] == ["converge:NVDA"] and body["at"] > 0  # no intel data in this app
 
 
-def test_a_ticker_stamped_by_the_per_stock_feed_alone_does_not_claim_a_story():
-    from collections import Counter
-
+def test_feed_stamps_and_roundups_do_not_pin_a_ticker_on_a_story():
     from dashboard import stories
     feed = stories.TICKER_NEWS
-    lockout = {"articles": [{"source": "CNBC", "tickers": ["PFG"]}, {"source": "WSJ", "tickers": []}, {"source": "MarketWatch", "tickers": []},
-                            {"source": feed, "tickers": ["AVGO"]}],          # general news listed under AVGO's feed
-               "entities": Counter({"$PFG": 1, "$AVGO": 1, "principal": 3})}
-    assert stories.story_tickers(lockout) == ["PFG"]
-    half = {"articles": [{"source": "CNBC", "tickers": []}, {"source": "WSJ", "tickers": []}, {"source": feed, "tickers": ["AVGO"]},
-                         {"source": feed, "tickers": ["AVGO"]}], "entities": Counter({"$AVGO": 2, "principal": 2})}
-    assert stories.story_tickers(half) == []                                 # two stamps out of four are still only stamps
-    chips = {"articles": [{"source": feed, "tickers": ["AVGO"]}, {"source": "CNBC", "tickers": []}, {"source": feed, "tickers": ["AVGO"]}],
-             "entities": Counter({"$AVGO": 3})}                              # CNBC names the company: the entity count exceeds the stamps
-    assert stories.story_tickers(chips) == ["AVGO"]
-    solo = {"articles": [{"source": feed, "tickers": ["AVGO"]}], "entities": Counter({"$AVGO": 1})}
-    assert stories.story_tickers(solo) == ["AVGO"]                           # the feed's own stories keep their ticker
+    cfg_companies = {"broadcom": "AVGO", "principal financial": "PFG", "netflix": "NFLX"}
+
+    def art(i, source, title, tickers=()):
+        return {"id": f"a{i}", "source": source, "title": title, "summary": "", "published": NOW - i * 60, "tickers": list(tickers), "topics": []}
+
+    # the case seen live, with the real name matching
+    lockout = [art(1, "MarketWatch", "Is the money in my 401(k) safe? Principal Financial locks people out after cyber incident"),
+               art(2, "MarketWatch", "Principal Financial's stock tumbles as Wall Street wakes up to cyber incident locking thousands from 401(k) plans"),
+               art(3, "CNBC Top News", "Stocks making the biggest moves Friday: Broadcom, United Airlines, CoreWeave, Principal Financial & more")]
+    main = {"articles": [{**a, "_entities": sorted(stories.entities(a["title"], "", a["tickers"], cfg_companies))} for a in lockout]}
+    assert "$AVGO" in main["articles"][2]["_entities"]                       # the roundup does name Broadcom
+    assert stories.story_tickers(main) == ["PFG"]                            # but the story is about Principal Financial
+
+    def story(*articles):
+        return {"articles": [{**a, "_entities": [f"${t}" for t in a["tickers"]]} for a in articles]}
+
+    assert stories.story_tickers(story(art(1, "CNBC", "Chip rally", ["AVGO"]), art(2, feed, "Markets wrap", ["AVGO"]))) == ["AVGO"]
+    assert stories.story_tickers(story(art(1, "CNBC", "Bank lockout"), art(2, "WSJ", "Lockout widens"), art(3, feed, "x", ["AVGO"]), art(4, feed, "y", ["AVGO"]))) == []
+    assert stories.story_tickers(story(art(1, feed, "Broadcom jumps", ["AVGO"]))) == ["AVGO"]          # the feed's own stories keep their ticker
+    assert stories.story_tickers(story(art(1, "CNBC", "Movers", ["AVGO", "UAL", "CRWV"]))) == ["AVGO", "UAL", "CRWV"]  # a roundup alone lists what it names
     # and the per-stock feed is not counted as an outlet when deciding a story is widely carried
     card = {"id": "s", "title": "t", "tickers": ["AVGO"], "outlets": ["CNBC", feed], "last": NOW - H}
     assert signals.converge([card], [], {}, [], {"AVGO": {"change_pct": 8.7}}, NOW) == []
