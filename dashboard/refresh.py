@@ -127,7 +127,7 @@ class Refresher:
     async def refresh_market_fallback(self) -> None:
         start = (dt.date.today() - dt.timedelta(days=MARKET_FRED_START_DAYS)).isoformat()
         out = {}
-        async with net.client(timeout=90)  # FRED can take 10-20s from cloud servers as c:
+        async with net.client(timeout=90) as c:  # FRED can take 10-20s from cloud servers
             for m in self.cfg["markets"]:
                 if not m.get("fred"):
                     continue
