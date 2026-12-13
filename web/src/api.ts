@@ -108,6 +108,7 @@ export interface Breadth {
   market_missing: string | null;
 }
 export interface Signal { id: string; kind: "converge" | "topic" | "gauge" | "odds" | "world"; tone: "up" | "down" | "warn" | "flat"; title: string; detail: string; score: number; symbol?: string; story_id?: string; url?: string; streams?: string[] }
+export interface BriefData { date: string; weekday: string; headline: string | null; headline_kind: string | null; lines: { label: string; text: string }[]; stories: { id: string; title: string; outlets: number }[]; signals: number; at: number }
 export interface IntelData {
   curve: Curve | null; stress: Stress | null; debt: Debt | null; fx: Fx | null; rates: { rows: BankRate[] } | null;
   commodities: { rows: Commodity[] } | null; crypto: Crypto | null; crypto_fng: { value: number; label: string; series: number[] } | null;
@@ -143,6 +144,7 @@ export const api = {
   insider: (id: string) => get<InsiderItem>(`/api/insider/${encodeURIComponent(id)}`),
   intel: () => get<IntelData>("/api/intel"),
   health: () => get<Health>("/api/health"),
+  brief: () => get<BriefData>("/api/brief"),
   signals: () => get<{ signals: Signal[]; at: number }>("/api/signals"),
   world: (hours: number) => get<World>(`/api/world?hours=${hours}`),
   rerun: (name: string) => fetch(`/api/intel/refresh/${encodeURIComponent(name)}`, { method: "POST" }),

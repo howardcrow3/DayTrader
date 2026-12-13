@@ -12,7 +12,7 @@ from fastapi import Request, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import geo, net, signals
+from . import brief, geo, net, signals
 from .config import database_path, load_config, load_env
 from .db import Store
 from .intel import Intel, extra_symbols
@@ -232,13 +232,26 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
 
     signal_cache: dict = {}
 
-    @app.get("/api/signals")
-    def signal_list():
-        """What is unusual right now across every panel, strongest first."""
+    def current_signals() -> list[dict]:
         now = time.time()
         if now - signal_cache.get("at", 0) > 120:  # scans the stored headlines; no need on every poll
             signal_cache.update(at=now, rows=signals.build(store, intel.data, now))
-        return {"signals": signal_cache["rows"], "at": signal_cache["at"]}
+        return signal_cache["rows"]
+
+    @app.get("/api/signals")
+    def signal_list():
+        """What is unusual right now across every panel, strongest first."""
+        return {"signals": current_signals(), "at": signal_cache["at"]}
+
+    @app.get("/api/brief")
+    def daily_brief():
+        """A few plain sentences on where things stand, assembled from the stored numbers."""
+        quotes = store.get("quotes", {})
+        tiles = [{**m, "quote": with_fallback(quotes, m["symbol"])} for m in cfg["markets"]]
+        sectors = [{**s, "quote": quotes.get(s["symbol"])} for s in cfg.get("sectors", {}).get("items", [])]
+        watch = set(cfg["quotes"].get("watchlist", [])) | {t["symbol"] for t in store.get("trending", [])}
+        return brief.build(tiles, sectors, intel.data, store.get("calendar", []), store.get("stories", []),
+                           current_signals(), watch, time.time())
 
     @app.get("/api/health")
     def health():
