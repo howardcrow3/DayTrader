@@ -12,7 +12,7 @@ from fastapi import Request, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import net
+from . import geo, net
 from .config import database_path, load_config, load_env
 from .db import Store
 from .intel import Intel, extra_symbols
@@ -207,6 +207,8 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         out["states"] = {j["name"]: j["state"] for j in intel.health()["jobs"]}
         return out
 
+    heat_cache: dict = {}
+
     @app.get("/api/world")
     def world_events(hours: int = 168):
         """Events for the map from the last `hours`, newest first, with what each layer is called."""
@@ -215,8 +217,10 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         cutoff = now - max(1, min(hours, 24 * 30)) * 3600
         events = [e for e in data["events"] if e["time"] >= cutoff and (e.get("expires") or now + 1) > now]
         m = intel.meta.get("world", {})
+        if now - heat_cache.get("at", 0) > 300:  # the headlines change slowly; do not rescan them on every poll
+            heat_cache.update(at=now, rows=geo.news_heat(store.list_news(limit=5000), now))
         return {"events": events, "layers": world.LAYERS, "counts": data["counts"], "errors": data["errors"],
-                "age": (now - m["at"]) if m.get("at") else None, "now": now}
+                "age": (now - m["at"]) if m.get("at") else None, "now": now, "countries": heat_cache["rows"]}
 
     @app.get("/api/health")
     def health():

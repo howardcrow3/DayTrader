@@ -113,6 +113,11 @@ warnings (National Weather Service). None needs a key. The `world` job in
 map is drawn from country outlines bundled with the page (Natural Earth, public domain, via
 the `world-atlas` package), so no map tile service is involved.
 
+The map also shades countries named in the last 24 hours of stored headlines, and lists them
+with how the count compares to their usual day. This is a plain word match in
+`dashboard/geo.py` (country, its people, its capital), with no outside service. The United
+States is left out because most market headlines are about it.
+
 ## API
 
 | Endpoint | What |

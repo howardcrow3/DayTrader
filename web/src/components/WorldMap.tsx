@@ -36,10 +36,12 @@ const BORDERS = mesh(topo, topo.objects.countries, (a, b) => a !== b);
 BORDERS.coordinates = BORDERS.coordinates.map(unwrap);
 const STYLE: StyleSpecification = {
   version: 8,
-  sources: { land: { type: "geojson", data: LAND }, borders: { type: "geojson", data: BORDERS }, events: { type: "geojson", data: { type: "FeatureCollection", features: [] } } },
+  sources: { land: { type: "geojson", data: LAND }, borders: { type: "geojson", data: BORDERS }, heat: { type: "geojson", data: { type: "FeatureCollection", features: [] } }, events: { type: "geojson", data: { type: "FeatureCollection", features: [] } } },
   layers: [
     { id: "sea", type: "background", paint: { "background-color": "#050608" } },
     { id: "land", type: "fill", source: "land", paint: { "fill-color": "#11141a" } },
+    // Countries in the headlines glow in the site's one accent colour, stronger with more coverage.
+    { id: "heat", type: "fill", source: "heat", paint: { "fill-color": "#f5b041", "fill-opacity": ["interpolate", ["linear"], ["get", "heat"], 0, 0.06, 1, 0.4] } },
     { id: "borders", type: "line", source: "borders", paint: { "line-color": "#232832", "line-width": 0.6 } },
     { id: "halo", type: "circle", source: "events", filter: ["==", ["get", "severity"], 3],
       paint: { "circle-radius": 13, "circle-color": ["get", "color"], "circle-opacity": 0.18 } },
@@ -55,6 +57,7 @@ export default function WorldMap() {
   const [hours, setHours] = useState(72);
   const [off, setOff] = useState<Set<string>>(new Set());
   const [picked, setPicked] = useState<string | null>(null);
+  const [news, setNews] = useState(true), [tab, setTab] = useState<"events" | "news">("events");
   const { data } = useQuery({ queryKey: ["world", hours], queryFn: () => api.world(hours), refetchInterval: 120_000 });
   const box = useRef<HTMLDivElement>(null), map = useRef<maplibregl.Map | null>(null), popup = useRef<maplibregl.Popup | null>(null);
   const [ready, setReady] = useState(false), [broken, setBroken] = useState(false);
@@ -79,7 +82,12 @@ export default function WorldMap() {
     map.current = m;
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
     m.on("load", () => setReady(true));
-    m.on("click", "events", (ev) => { const f = ev.features?.[0]; if (f) setPicked(String(f.properties?.id)); });
+    m.on("click", (ev) => {  // an event marker wins over the country under it
+      const hit = m.queryRenderedFeatures(ev.point, { layers: ["events"] })[0] ?? m.queryRenderedFeatures(ev.point, { layers: ["heat"] })[0];
+      if (hit) setPicked(String(hit.properties?.id));
+    });
+    m.on("mouseenter", "heat", () => { m.getCanvas().style.cursor = "pointer"; });
+    m.on("mouseleave", "heat", () => { m.getCanvas().style.cursor = ""; });
     m.on("mouseenter", "events", () => { m.getCanvas().style.cursor = "pointer"; });
     m.on("mouseleave", "events", () => { m.getCanvas().style.cursor = ""; });
     const size = new ResizeObserver(() => m.resize());
@@ -96,9 +104,31 @@ export default function WorldMap() {
     });
   }, [shown, ready]);
 
+  const countries = useMemo(() => (news ? data?.countries ?? [] : []), [data, news]);
+  useEffect(() => {
+    if (!ready || !map.current) return;
+    const most = Math.max(1, ...countries.map((c) => c.count));
+    const heat = new Map(countries.map((c) => [c.id, Math.sqrt(c.count / most)]));  // square root, so one busy country does not hide the rest
+    (map.current.getSource("heat") as GeoJSONSource | undefined)?.setData({
+      type: "FeatureCollection",
+      features: LAND.features.filter((f) => heat.has(String(f.id))).map((f) => ({ ...f, properties: { id: `country:${f.id}`, heat: heat.get(String(f.id)) } })),
+    });
+  }, [countries, ready]);
+
   useEffect(() => {
     popup.current?.remove();
-    const e = shown.find((x) => x.id === picked), m = map.current;
+    const m = map.current;
+    const c = picked?.startsWith("country:") ? countries.find((x) => `country:${x.id}` === picked) : undefined;
+    if (c && m && data) {
+      const p = new maplibregl.Popup({ closeButton: true, maxWidth: "300px", offset: 8 }).setLngLat([c.lon, c.lat]).setHTML(
+        `<strong>${esc(c.name)}</strong><div>${c.count} headline${c.count === 1 ? "" : "s"} in 24 hours${c.ratio ? ` · ${c.ratio}× the usual` : c.usual < 0.5 ? " · new this week" : ""}</div>` +
+        `<ul>${c.headlines.map((h) => `<li>${h.link ? `<a href="${esc(h.link)}" target="_blank" rel="noopener">${esc(h.title)}</a>` : esc(h.title)}<span> ${esc(h.source ?? "")} · ${ago(h.published, data.now)}</span></li>`).join("")}</ul>`).addTo(m);
+      p.on("close", () => setPicked((cur) => (cur === picked ? null : cur)));
+      popup.current = p;
+      m.easeTo({ center: [c.lon, c.lat], zoom: Math.max(m.getZoom(), 1.8), duration: 600 });
+      return;
+    }
+    const e = shown.find((x) => x.id === picked);
     if (!e || !m || !data) return;
     const p = new maplibregl.Popup({ closeButton: true, maxWidth: "260px", offset: 8 }).setLngLat([e.lon, e.lat]).setHTML(
       `<strong>${esc(e.title)}</strong><div>${esc(data.layers[e.layer] ?? e.layer)} · ${SEVERITY[e.severity]} · ${ago(e.time, data.now)}</div>` +
@@ -123,11 +153,33 @@ export default function WorldMap() {
             onClick={() => toggle(k)} aria-pressed={!off.has(k)} disabled={!counts[k]}>
             <span className="dot" />{label} <span className="num">{counts[k] ?? 0}</span>
           </button>))}
+        <button className={`chip layer ${news ? "on" : ""}`} style={{ "--dot": "#f5b041" } as React.CSSProperties} onClick={() => setNews(!news)} aria-pressed={news}
+          title="Countries named in the last 24 hours of headlines. The United States is left out, since most market news is about it.">
+          <span className="dot sq" />In the news <span className="num">{data?.countries.length ?? 0}</span>
+        </button>
       </div>
       <div className="world-body">
         <div className="world-map" ref={box} role="img" aria-label={`World map with ${shown.length} events`}>
           {broken && <p className="empty">This browser cannot draw the map. The list shows the same events.</p>}
         </div>
+        <div className="world-side">
+        <div className="seg" role="tablist">
+          <button role="tab" aria-selected={tab === "events"} className={tab === "events" ? "on" : ""} onClick={() => setTab("events")}>Events</button>
+          <button role="tab" aria-selected={tab === "news"} className={tab === "news" ? "on" : ""} onClick={() => setTab("news")}>In the news</button>
+        </div>
+        {tab === "news" ? (
+          <ol className="world-list">
+            {countries.length === 0 && <li className="empty"><span className="voice">{news ? "No country stands out in the last 24 hours of headlines." : "The news layer is switched off."}</span></li>}
+            {countries.map((c) => (
+              <li key={c.id}>
+                <button className={picked === `country:${c.id}` ? "on" : ""} onClick={() => setPicked(`country:${c.id}`)}>
+                  <span className="dot sq" style={{ background: "#f5b041" }} />
+                  <span className="what">{c.name}<span className="small muted"> {c.headlines[0]?.title}</span></span>
+                  <span className="small nowrap num muted" title={c.ratio ? `${c.ratio} times its usual daily count` : "Not mentioned earlier this week"}>{c.count}{c.ratio && c.ratio >= 2 ? ` · ${c.ratio}×` : ""}</span>
+                </button>
+              </li>))}
+          </ol>
+        ) : (
         <ol className="world-list">
           {top.length === 0 && <li className="empty">{data ? <span className="voice">Nothing in this window. The world is <b>quiet.</b></span> : <span className="redact w12 loading" />}</li>}
           {top.map((e) => (
@@ -138,7 +190,8 @@ export default function WorldMap() {
                 <span className={`small nowrap ${e.severity === 3 ? "down" : "muted"}`}>{data ? ago(e.time, data.now) : ""}</span>
               </button>
             </li>))}
-        </ol>
+        </ol>)}
+        </div>
       </div>
       <p className={`age ${failed.length ? "warn" : ""}`}>
         {shown.length} events from USGS, NASA, GDACS and the US weather service{data?.age != null ? ` · updated ${ago(data.now - data.age, data.now)}` : ""}
