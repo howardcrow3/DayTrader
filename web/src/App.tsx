@@ -111,6 +111,7 @@ export function App() {
       setDetail({ kind: "quote", symbol: q });
     }
   };
+  const broken = (data?.problems ?? []).filter((p) => !p.id.startsWith("job:"));   // failed jobs are already named beside this
   const session = data ? SESSION[data.session] : null;
   const narrow = useNarrow();
   // The markets strip is exactly as tall as its tiles need. A fixed height left a band of empty space
@@ -215,7 +216,10 @@ export function App() {
         <button className="ghost kbd" onClick={() => setPalette(true)} title="Go to a panel, a ticker, a story or an action">{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</button>
         <div className="status">
           {error ? <span className="down">Server unreachable</span>
-            : failing.length ? <span className="warn" title={failing.map((k) => `${k}: ${data?.status[k].error ?? ""}`).join("\n")}>⚠ {failing.join(", ")} failing</span>
+            : failing.length || broken.length ? <>
+              {failing.length > 0 && <span className="warn" title={failing.map((k) => `${k}: ${data?.status[k].error ?? ""}`).join("\n")}>⚠ {failing.join(", ")} failing</span>}
+              {broken.length > 0 && <button className="ghost warn" onClick={() => setHealth(true)} title={broken.map((p) => `${p.label}: ${p.detail}`).join("\n")}>⚠ {broken.length === 1 ? broken[0].label : `${broken.length} panels`} empty or broken</button>}
+            </>
             : data ? <span className="muted">Updated {ago(dataUpdatedAt / 1000)}</span> : <span className="redact w8 loading" aria-label="Loading" />}
           <button className={`ghost ${unwell ? "warn" : ""}`} onClick={() => setHealth(true)} title="Freshness of every data source, and the server's memory and disk">
             Data health{unwell ? ` · ${unwell}` : ""}

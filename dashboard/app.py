@@ -12,7 +12,7 @@ from fastapi import Request, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import brief, brief_ai, geo, monitors, net, public_api, risk, signals
+from . import brief, brief_ai, geo, monitors, net, public_api, risk, signals, watchdog
 from .config import database_path, load_config, load_env
 from .db import Store
 from .intel import Intel, extra_symbols
@@ -62,10 +62,20 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         tasks = [asyncio.create_task(refresher.run_forever()), asyncio.create_task(intel.run_forever()),
-                 asyncio.create_task(watch_monitors()), asyncio.create_task(write_brief())] if background else []
+                 asyncio.create_task(watch_monitors()), asyncio.create_task(write_brief()),
+                 asyncio.create_task(watch_system())] if background else []
         yield
         for task in tasks:
             task.cancel()
+
+    if background and not store.get("monitors_seeded") and not store.get("monitors", []):
+        # A new Alerts panel with no monitors shows nothing, ever. Start with one that speaks when something big happens.
+        try:
+            monitors.add(store, {"kind": "signal", "value": 70})
+        except ValueError:
+            log.exception("could not add the starting monitor")
+    if background:
+        store.put("monitors_seeded", True)
 
     app = FastAPI(title="Blackumber", lifespan=lifespan)
     app.state.store = store
@@ -126,6 +136,7 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
             "sectors": sectors,
             "watchlist": watch,
             "trending": trend,
+            "problems": [p for p in watchdog.current(store)["problems"] if p.get("alerting")],
             "macro": macro,
             "economy_stocks": [{**s, "quote": drawn(quotes.get(s["symbol"]))} for s in cfg.get("economy", {}).get("stocks", [])],
             "calendar": store.get("calendar", []),
@@ -354,6 +365,22 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
                 log.exception("monitor check failed")
             await asyncio.sleep(60)
 
+    async def watch_system():
+        """Is every panel showing something? A job can report ok and still leave its panel empty."""
+        await asyncio.sleep(180)            # a restart starts with empty hands; give the first refreshes time
+        while True:
+            try:
+                outbox: list[str] = []
+                watchdog.run(store, cfg, intel.data, store.get("status", {}), send=outbox.append)
+                for text in outbox:         # mail and webhooks block, so they go on a thread
+                    try:
+                        await asyncio.to_thread(watchdog.deliver, text)
+                    except Exception:  # noqa: BLE001
+                        log.exception("could not send the watchdog alert")
+            except Exception:  # noqa: BLE001 - the watchdog must outlive whatever it is watching
+                log.exception("system check failed")
+            await asyncio.sleep(60)
+
     @app.get("/api/monitors")
     def monitor_list():
         alerts = store.get("alerts", [])
@@ -392,6 +419,9 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         """Freshness of every dataset, which hosts answer from this server, and memory and disk."""
         h = intel.health(str(database_path(cfg)))
         h["core"] = store.get("status", {})
+        w = watchdog.current(store)
+        h["checks"], h["problems"], h["checked_at"] = w["checks"], w["problems"], w["at"]
+        h["alert_channels"] = watchdog.channels()
         return h
 
     @app.post("/api/intel/refresh/{name}")

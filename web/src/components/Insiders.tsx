@@ -44,11 +44,12 @@ export function Insiders({ items, status }: { items: InsiderItem[]; status: Reco
       </div>}>
       <p className="hint">Insider open-market buys over $250K, congressional stock trades over $50K, and Polymarket markets that several top wallets bought together. Scored 0 to 100.</p>
       {setup.map((m) => <p key={m} className="empty warn">{m}</p>)}
-      {rows.length === 0 && !setup.length && <p className="empty">Nothing above the score threshold yet.</p>}
+      {rows.length === 0 && !setup.length && <p className="empty">Nothing to show for this tab right now.</p>}
+      {rows.length > 0 && rows.every((i) => i.below) && <p className="hint">A quiet stretch: nothing scores 50 or more, so these are the best of the rest.</p>}
       <table className="quotes insiders">
         <tbody>
           {rows.map((i) => (
-            <tr key={i.id} tabIndex={0} onClick={() => open({ kind: "filing", id: i.id })}
+            <tr key={i.id} className={i.below ? "quiet" : ""} tabIndex={0} onClick={() => open({ kind: "filing", id: i.id })}
               onKeyDown={(e) => e.key === "Enter" && open({ kind: "filing", id: i.id })}>
               <td className="score-cell"><span className={`score ${scoreClass(i.score)}`}>{i.score}</span></td>
               <th scope="row">

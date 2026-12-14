@@ -102,6 +102,7 @@ a { color: var(--series); text-decoration: none; } a:hover { text-decoration: un
 .mcard { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
 .mlabel { font-size: 12px; color: var(--text-2); } .mval { font-size: 18px; font-weight: 600; } .msub { font-size: 11px; color: var(--text-2); }
 .mini { width: 100%; height: 30px; }
+.insiders tr.quiet { opacity: .62; } .insiders tr.quiet:hover, .insiders tr.quiet:focus { opacity: 1; }
 .mgroup { grid-column: 1 / -1; margin: 10px 0 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--text-2); }
 
 /* Calendar */
