@@ -268,3 +268,44 @@ def test_a_company_named_only_in_one_summary_is_a_passing_mention():
     assert stories.story_tickers(solo[0]) == ["AAPL"]              # the only article brings it up: that is the subject
     named = stories.group([{**_art("CNBC", "Nvidia tops estimates"), "summary": ""}])
     assert stories.story_tickers(named[0]) == ["NVDA"]
+
+
+def test_whale_feed_leaves_out_sports_and_entertainment():
+    from dashboard.sources import polymarket as pm
+    def t(title, slug="", event=""):
+        return {"title": title, "slug": slug, "event_slug": event}
+    sports = [t("Lakers vs. Celtics", "nba-lal-bos-2026-12-13"), t("Spread: Chiefs (-3.5)", "nfl-kc-buf-2026-12-13-spread"),
+              t("Will Arsenal win the Premier League?"), t("Chiefs vs. Bills: O/U 47.5"), t("Real Madrid vs. Barcelona", event="laliga-rma-bar"),
+              t("Will Scottie Scheffler win the Masters?", "pga-masters-winner"), t("LoL: T1 vs Gen.G (BO5)", "lol-t1-geng-2026-12-14"),
+              t("Sinner vs Alcaraz", "atp-sinner-alcaraz"), t("Who will win Super Bowl LXI?"), t("UFC 325: Makhachev vs. Della Maddalena"),
+              t("Will Max Verstappen win the 2027 F1 Drivers Championship?"), t("Counter-Strike: Vitality vs FaZe - Map 2 Winner"),
+              t("Knicks vs. Heat"), t("Will Oppenheimer 2 win Best Picture at the Oscars?"), t("Taylor Swift new album in 2027?")]
+    kept = [t("Fed decision in January?", "fed-decision-in-january"), t("Will Bitcoin reach $150,000 by March?", "will-bitcoin-reach-150k"),
+            t("US recession in 2027?"), t("Will Trump impose new tariffs on China by June?"), t("Nvidia market cap above $6T on December 31?"),
+            t("Russia x Ukraine ceasefire in 2027?"), t("Democratic nominee 2028", event="democratic-presidential-nominee-2028"),
+            t("Will the Bank of Japan hike rates in January?"), t("Largest company end of 2027?"), t("OpenAI IPO before July?"),
+            t("Israel strikes Iran by January 31?"), t("Will crude oil settle above $80 in December?")]
+    assert [x["title"] for x in sports if not pm.off_topic(x)] == []
+    assert [x["title"] for x in kept if pm.off_topic(x)] == []
+
+
+def test_whale_refresh_purges_stored_sports_trades(tmp_path, monkeypatch):
+    cfg = load_config()
+    store = Store(tmp_path / "t.db")
+    now = int(time.time())
+    def tr(i, title, slug, wallet):
+        return {"wallet": wallet, "name": wallet, "side": "BUY", "market": f"m-{slug}", "title": title, "slug": slug, "event_slug": "",
+                "outcome": "Yes", "size": 5000.0, "price": 0.5, "cash": 2500.0, "ts": now - 60 * i, "tx": f"tx{i}{wallet}"}
+    wallets = [{"wallet": f"w{i}", "name": f"w{i}", "rank": i + 1, "pnl": 1.0} for i in range(3)]
+    store.put("whale_wallets", wallets)
+    store.put("whale_trades", [tr(i, "Lakers vs. Celtics", "nba-lal-bos", f"w{i}") for i in range(3)])
+
+    async def buys(client, ws, since):
+        return [tr(i, "Fed decision in January?", "fed-decision-in-january", f"w{i}") for i in range(3)], {}
+
+    monkeypatch.setattr(refresh.polymarket, "fetch_all_buys", buys)
+    r = refresh.Refresher(cfg, store)
+    monkeypatch.setattr(r, "rebuild_insiders", lambda: None)
+    asyncio.run(r.refresh_whales())
+    assert {t["title"] for t in store.get("whale_trades")} == {"Fed decision in January?"}
+    assert [a["company"] for a in store.get("whale_alerts")] == ["Fed decision in January?"]

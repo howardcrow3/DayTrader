@@ -474,7 +474,8 @@ class Refresher:
         trades = {(t["tx"], t["wallet"], t["market"], t["outcome"], t["ts"]): t for t in self.store.get("whale_trades", [])}
         for t in new:
             trades[(t["tx"], t["wallet"], t["market"], t["outcome"], t["ts"])] = t
-        kept = [t for t in trades.values() if t["ts"] >= keep]
+        # Sports, esports and entertainment bets are dropped here, old stored ones included: not what this page is for.
+        kept = [t for t in trades.values() if t["ts"] >= keep and not polymarket.off_topic(t)]
         self.store.put("whale_trades", kept)
         self.store.put("whale_polled", now)
         alerts = polymarket.convergence(kept, {w["wallet"]: w for w in wallets}, wcfg.get("window_minutes", 15),
