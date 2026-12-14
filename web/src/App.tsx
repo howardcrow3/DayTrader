@@ -150,6 +150,31 @@ export function App() {
     fit();
     return () => { watch.disconnect(); tiles.style.rowGap = ""; tiles.style.gridTemplateColumns = ""; };
   }, [narrow, tileCount]);
+  // The Economy panel grows to show every tile: nothing in it should need scrolling. Like Markets, this wins over
+  // a saved layout, because the list gets longer when measures are added.
+  const econCount = (data?.macro.length ?? 0) + (data?.economy_stocks?.length ?? 0);
+  useEffect(() => {
+    if (narrow || !econCount) return;
+    const panel = document.querySelector<HTMLElement>('.panel[aria-label="Economy"]');
+    const grid = panel?.querySelector<HTMLElement>(".macro"), head = panel?.querySelector<HTMLElement>(".panel-head"), body = panel?.querySelector<HTMLElement>(".panel-body");
+    if (!panel || !grid || !head || !body) return;
+    const fit = () => {
+      if (!grid.offsetHeight) return;
+      const pad = getComputedStyle(body);
+      const px = head.offsetHeight + grid.offsetHeight + parseFloat(pad.paddingTop) + parseFloat(pad.paddingBottom) + 2;
+      const rows = Math.max(4, Math.ceil((px + ROW_GAP) / (ROW_HEIGHT + ROW_GAP)));
+      setLayouts((prev) => {
+        let changed = false;
+        const next: Layouts = {};
+        for (const bp of Object.keys(prev)) next[bp] = prev[bp].map((l) => (l.i === "economy" && l.h !== rows ? (changed = true, { ...l, h: rows }) : l));
+        return changed ? next : prev;
+      });
+    };
+    const watch = new ResizeObserver(fit);
+    watch.observe(grid);
+    fit();
+    return () => watch.disconnect();
+  }, [narrow, econCount]);
   const panels = [
     <div key="markets"><Panel title="Markets"><Markets items={data?.markets ?? []} /></Panel></div>,
     <div key="brief"><Brief /></div>,
