@@ -323,7 +323,10 @@ def test_whale_filter_against_markets_seen_live():
             t("Highest temperature in Manila on December 14?", "highest-temperature-in-manila-on-december-14"),
             t("Will Gambit die in Avengers: Doomsday?", "will-gambit-die-in-avengers-doomsday"), t("#2 US Netflix show this week", "what-will-be-the-2-us-netflix-show-this-week-dec-14"),
             t("Will Elon Musk post 300 tweets this week?"), t("W35 Solapur: Rao vs Petrova", "itf-rao-petrova-2026-12-14"),
-            t("Some unknown side to win", "xyz9-aaa-bbb-2027-01-03-aaa")]
+            t("Some unknown side to win", "xyz9-aaa-bbb-2027-01-03-aaa"),
+            t("Will Guadalajara win the Liga MX Apertura?"), t("BBC Sports Personality of the Year winner"), t("Steam Awards 2026: Game of the Year"),
+            t("Dune: Part Three domestic gross above $300M?"), t("Will Santa deliver more than 8 billion gifts?"),
+            t("Merriam-Webster Word of the Year 2026"), t("Trump and Xi handshake at the G20?"), t("How many earthquakes of 5.5 or more this week?")]
     stay = [t("Iran full airspace closure by December 31?", "iran-full-airspace-closure-by-december-31-20260727170429885"),
             t("Iran full airspace closure by December 15?", "iran-full-airspace-closure-by-december-15-2026"),
             t("Will AI solve 0 more Millennium Prize problems in 2026?", "will-ai-solve-0-more-millennium-prize-problems-in-2026"),
@@ -331,7 +334,9 @@ def test_whale_filter_against_markets_seen_live():
             t("Will Labor win the third most seats in the next Victorian state election?", "will-labor-win-the-third-most-seats-in-the-next-victorian-state-election"),
             t("Will there be no change in Fed interest rates after the January 2027 meeting?", "will-there-be-no-change-in-fed-interest-rates-after-the-january-2027-meeting-20260729233815505"),
             t("Bank of Korea rate decision in January?", "bank-of-korea-decision-in-january"), t("TSMC capex above $50B in 2027?", "tsmc-capex-above-50b-in-2027"),
-            t("Vance vs. Newsom: who wins the 2028 presidential election?"), t("US x Iran nuclear deal by 2026-12-31?", "us-x-iran-nuclear-deal-by-2026-12-31")]
+            t("Vance vs. Newsom: who wins the 2028 presidential election?"), t("Trump approval rating on December 31?"),
+            t("Will Elon Musk's net worth be above $600B on December 31?"), t("Spain PM out by June?"), t("UK inflation above 3% in December?"),
+            t("Will Bitcoin be between $90,000 and $95,000 on December 20?"), t("US x Iran nuclear deal by 2026-12-31?", "us-x-iran-nuclear-deal-by-2026-12-31")]
     assert [x["title"] for x in gone if not pm.off_topic(x)] == []
     assert [x["title"] for x in stay if pm.off_topic(x)] == []
 

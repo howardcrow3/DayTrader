@@ -91,6 +91,10 @@ SHOW_TITLE = re.compile(r"\b(oscars?|academy awards?|grammys?|emmys?|golden glob
                         r"album|spotify|eurovision|bachelor(ette)?|survivor|big brother|love island|netflix top|youtube views|mrbeast|"
                         r"taylor swift|kardashian|time person of the year|game awards?|gta ?(vi|6))\b", re.I)
 
+# Leftovers read from the live store after the rules above ran.
+LEFTOVERS = re.compile(r"\b(liga mx|apertura|clausura|sports personality|steam awards?|game of the year|goty|domestic gross|opening gross|"
+                       r"santa|word of the year|handshake|shake hands|earthquakes? of|magnitude \d)\b", re.I)
+
 
 def off_topic(t: dict) -> bool:
     """True for a sports, esports or entertainment market."""
@@ -101,7 +105,7 @@ def off_topic(t: dict) -> bool:
         return True
     if GAME_TITLE.search(title) and not POLITICS.search(title):
         return True
-    return bool(WEATHER.search(title) or SHOW_TITLE.search(title) or MORE_SHOWS.search(title) or any("temperature" in s for s in slugs))
+    return bool(WEATHER.search(title) or SHOW_TITLE.search(title) or MORE_SHOWS.search(title) or LEFTOVERS.search(title) or any("temperature" in s for s in slugs))
 
 
 def market_url(t: dict) -> str:
