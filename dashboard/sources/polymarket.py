@@ -77,6 +77,15 @@ SPORT_TITLE = re.compile(
     r"home runs?|strikeouts?|knockout|moneyline|point spread|esports?|league of legends|counter-strike|dota|valorant|"
     r"map \d|game \d|set \d|first half|1st half|both teams to score|olympics?|medals?)\b"
     r"|^spread:|\bo/u\b|\bover/under\b|\([-+]\d+(\.5)?\)| (vs\.?|v\.|@) .*\b(win|winner|match|game|fight|bout|draw)\b|\bbeat the\b", re.I)
+# Seen live: 289 of the 300 busiest whale markets were games, nearly all from leagues no word list would name
+# (itf, jap, fl1, ja2, ecu1, cze1...). Every game's slug has one shape: league-side-side-date, then the bet.
+GAME_SLUG = re.compile(r"^[a-z0-9]{2,6}-[a-z0-9]+-[a-z0-9]+-\d{4}-\d{2}-\d{2}(-|$)")
+GAME_TITLE = re.compile(r"\bwin on \d{4}-\d{2}-\d{2}\b|\bexact score\b|\bhalf-?time\b|\bend in a draw\b|^[MW]\d{2,3} [^:]{2,40}:| vs\.? "
+                        r"|\b(pgl|iem|esl|blast|major) [\w ]{0,30}(20\d\d|winner)\b|\bto advance\b|\b(1st|2nd|first|second) (set|map|half|quarter|inning)\b", re.I)
+POLITICS = re.compile(r"\b(election|president\w*|nominee|primary|debate|senate|governor|mayor|parliament|poll)\b", re.I)   # "Trump vs. Harris" stays
+WEATHER = re.compile(r"\b(highest|lowest) temperature\b|\btemperature in\b|\b(rain|snow)fall\b|\binches of (rain|snow)\b|\bhottest\b|\bcoldest\b", re.I)
+MORE_SHOWS = re.compile(r"\b(netflix|disney\+|hbo|avengers|marvel|star wars|movie|film|tv show|show this week|season \d+|episode|trailer|die in|tweets?|mention\w*)\b"
+                        r"|\bsay [\"'“]", re.I)
 VERSUS = re.compile(r"^[\w .'&-]{2,40} (vs\.?|v\.) [\w .'&-]{2,40}$", re.I)        # a bare "Team vs. Team" title
 SHOW_TITLE = re.compile(r"\b(oscars?|academy awards?|grammys?|emmys?|golden globes?|box office|opening weekend|rotten tomatoes|billboard|"
                         r"album|spotify|eurovision|bachelor(ette)?|survivor|big brother|love island|netflix top|youtube views|mrbeast|"
@@ -87,8 +96,12 @@ def off_topic(t: dict) -> bool:
     """True for a sports, esports or entertainment market."""
     title = t.get("title") or ""
     slug = f"{t.get('event_slug') or ''} {t.get('slug') or ''}"
-    return bool(any(SPORT_SLUG.search(s) for s in slug.split()) or SPORT_TITLE.search(title) or VERSUS.match(title.strip())
-                or SHOW_TITLE.search(title))
+    slugs = slug.split()
+    if any(GAME_SLUG.match(s) or SPORT_SLUG.search(s) for s in slugs) or SPORT_TITLE.search(title) or VERSUS.match(title.strip()):
+        return True
+    if GAME_TITLE.search(title) and not POLITICS.search(title):
+        return True
+    return bool(WEATHER.search(title) or SHOW_TITLE.search(title) or MORE_SHOWS.search(title) or any("temperature" in s for s in slugs))
 
 
 def market_url(t: dict) -> str:

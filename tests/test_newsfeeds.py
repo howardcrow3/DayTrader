@@ -309,3 +309,47 @@ def test_whale_refresh_purges_stored_sports_trades(tmp_path, monkeypatch):
     asyncio.run(r.refresh_whales())
     assert {t["title"] for t in store.get("whale_trades")} == {"Fed decision in January?"}
     assert [a["company"] for a in store.get("whale_alerts")] == ["Fed decision in January?"]
+
+
+def test_whale_filter_against_markets_seen_live():
+    from dashboard.sources import polymarket as pm
+    def t(title, slug="", event=""):
+        return {"title": title, "slug": slug, "event_slug": event}
+    gone = [t("M25 Singapore: Bailly vs Ogura", "itf-bailly-ogura-2026-12-13"), t("Will San Diego win on 2026-12-13?", "ahl-san-col-2026-12-13-san"),
+            t("Will the match end in a draw?", "fl1-lor-lil-2026-12-13-draw"), t("Exact Score: Bayern 2 - 1 Leipzig", "bl3-bay-lei-2026-12-13-exact-score-2-1"),
+            t("Kashima leading at halftime?", "jap-san-kas-2026-12-13-halftime-result-kas"), t("Will Valladolid win on 2026-12-13?", "es2-vld-cdt-2026-12-13-vld"),
+            t("India vs Australia", "crint-ind-aus-2026-12-13"), t("Will Sparta win on 2026-12-14?", "", "cze1-spa-sla-2026-12-14"),
+            t("Will FURIA win the PGL Major Singapore 2026?", "will-furia-win-the-pgl-major-singapore-2026-1", "pgl-major-singapore-2026-winner-1793811600000"),
+            t("Highest temperature in Manila on December 14?", "highest-temperature-in-manila-on-december-14"),
+            t("Will Gambit die in Avengers: Doomsday?", "will-gambit-die-in-avengers-doomsday"), t("#2 US Netflix show this week", "what-will-be-the-2-us-netflix-show-this-week-dec-14"),
+            t("Will Elon Musk post 300 tweets this week?"), t("W35 Solapur: Rao vs Petrova", "itf-rao-petrova-2026-12-14"),
+            t("Some unknown side to win", "xyz9-aaa-bbb-2027-01-03-aaa")]
+    stay = [t("Iran full airspace closure by December 31?", "iran-full-airspace-closure-by-december-31-20260727170429885"),
+            t("Iran full airspace closure by December 15?", "iran-full-airspace-closure-by-december-15-2026"),
+            t("Will AI solve 0 more Millennium Prize problems in 2026?", "will-ai-solve-0-more-millennium-prize-problems-in-2026"),
+            t("Will Nicolás Maduro be the leader of Venezuela end of 2026?", "will-nicols-maduro-be-the-leader-of-venezuela-end-of-2026"),
+            t("Will Labor win the third most seats in the next Victorian state election?", "will-labor-win-the-third-most-seats-in-the-next-victorian-state-election"),
+            t("Will there be no change in Fed interest rates after the January 2027 meeting?", "will-there-be-no-change-in-fed-interest-rates-after-the-january-2027-meeting-20260729233815505"),
+            t("Bank of Korea rate decision in January?", "bank-of-korea-decision-in-january"), t("TSMC capex above $50B in 2027?", "tsmc-capex-above-50b-in-2027"),
+            t("Vance vs. Newsom: who wins the 2028 presidential election?"), t("US x Iran nuclear deal by 2026-12-31?", "us-x-iran-nuclear-deal-by-2026-12-31")]
+    assert [x["title"] for x in gone if not pm.off_topic(x)] == []
+    assert [x["title"] for x in stay if pm.off_topic(x)] == []
+
+
+def test_whale_trades_are_capped_newest_first(tmp_path, monkeypatch):
+    cfg = load_config()
+    cfg["whales"] = {**cfg.get("whales", {}), "max_trades": 5}
+    store = Store(tmp_path / "t.db")
+    now = int(time.time())
+    store.put("whale_wallets", [{"wallet": "w0", "name": "w0", "rank": 1, "pnl": 1.0}])
+    store.put("whale_trades", [{"wallet": "w0", "name": "w0", "side": "BUY", "market": f"m{i}", "title": "Fed decision in January?", "slug": "fed",
+                                "event_slug": "", "outcome": "Yes", "size": 10.0, "price": 0.5, "cash": 5.0, "ts": now - 60 * i, "tx": f"tx{i}"} for i in range(20)])
+
+    async def buys(client, ws, since):
+        return [], {}
+
+    monkeypatch.setattr(refresh.polymarket, "fetch_all_buys", buys)
+    r = refresh.Refresher(cfg, store)
+    monkeypatch.setattr(r, "rebuild_insiders", lambda: None)
+    asyncio.run(r.refresh_whales())
+    assert [t["tx"] for t in store.get("whale_trades")] == [f"tx{i}" for i in range(5)]
