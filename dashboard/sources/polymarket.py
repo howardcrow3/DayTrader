@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 from collections import defaultdict
 
 import httpx
@@ -60,6 +61,34 @@ def parse_trades(payload) -> list[dict]:
             "tx": _f(r, "transaction_hash", "transactionHash", default="") or "",
         })
     return out
+
+
+# A trade carries a title and a slug but no category, so sports, esports and entertainment bets are told by their
+# words. This is a markets and economy dashboard: a top wallet buying "Lakers vs. Celtics" is not news here.
+_LEAGUES = (r"nba|wnba|nfl|nhl|mlb|mls|ncaa\w*|cbb|cfb|cwbb|epl|ucl|uel|laliga|la-liga|serie-a|bundesliga|ligue-1|fifa|uefa|atp|wta|pga|liv|ufc|mma|"
+            r"boxing|f1|nascar|indycar|motogp|cricket|ipl|rugby|afl|nrl|khl|kbo|npb|euroleague|copa|lol|lck|lpl|lec|cs2|csgo|dota2?|valorant|"
+            r"vct|esports?|league-of-legends|counter-strike|overwatch|rocket-league|chess|darts|snooker|tennis|golf|soccer|football|"
+            r"baseball|basketball|hockey|olympics?")
+SPORT_SLUG = re.compile(rf"(^|-)({_LEAGUES})(-|$)", re.I)
+SPORT_TITLE = re.compile(
+    r"\b(nba|wnba|nfl|nhl|mlb|mls|ncaa|epl|ufc|atp|wta|pga|fifa|uefa|f1|nascar|premier league|champions league|europa league|la liga|serie a|"
+    r"bundesliga|ligue 1|super bowl|world series|stanley cup|world cup|grand slam|wimbledon|us open|french open|australian open|"
+    r"grand prix|formula 1|playoffs?|championship|heisman|mvp|ballon d'or|touchdowns?|rushing yards|passing yards|rebounds|assists|"
+    r"home runs?|strikeouts?|knockout|moneyline|point spread|esports?|league of legends|counter-strike|dota|valorant|"
+    r"map \d|game \d|set \d|first half|1st half|both teams to score|olympics?|medals?)\b"
+    r"|^spread:|\bo/u\b|\bover/under\b|\([-+]\d+(\.5)?\)| (vs\.?|v\.|@) .*\b(win|winner|match|game|fight|bout|draw)\b|\bbeat the\b", re.I)
+VERSUS = re.compile(r"^[\w .'&-]{2,40} (vs\.?|v\.) [\w .'&-]{2,40}$", re.I)        # a bare "Team vs. Team" title
+SHOW_TITLE = re.compile(r"\b(oscars?|academy awards?|grammys?|emmys?|golden globes?|box office|opening weekend|rotten tomatoes|billboard|"
+                        r"album|spotify|eurovision|bachelor(ette)?|survivor|big brother|love island|netflix top|youtube views|mrbeast|"
+                        r"taylor swift|kardashian|time person of the year|game awards?|gta ?(vi|6))\b", re.I)
+
+
+def off_topic(t: dict) -> bool:
+    """True for a sports, esports or entertainment market."""
+    title = t.get("title") or ""
+    slug = f"{t.get('event_slug') or ''} {t.get('slug') or ''}"
+    return bool(any(SPORT_SLUG.search(s) for s in slug.split()) or SPORT_TITLE.search(title) or VERSUS.match(title.strip())
+                or SHOW_TITLE.search(title))
 
 
 def market_url(t: dict) -> str:
