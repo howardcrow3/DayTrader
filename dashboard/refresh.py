@@ -476,6 +476,8 @@ class Refresher:
             trades[(t["tx"], t["wallet"], t["market"], t["outcome"], t["ts"])] = t
         # Sports, esports and entertainment bets are dropped here, old stored ones included: not what this page is for.
         kept = [t for t in trades.values() if t["ts"] >= keep and not polymarket.off_topic(t)]
+        # Newest first, capped: 35,000 trades in one stored value was a lot for a small server to load every two minutes.
+        kept = sorted(kept, key=lambda t: -t["ts"])[: int(wcfg.get("max_trades", 6000))]
         self.store.put("whale_trades", kept)
         self.store.put("whale_polled", now)
         alerts = polymarket.convergence(kept, {w["wallet"]: w for w in wallets}, wcfg.get("window_minutes", 15),
