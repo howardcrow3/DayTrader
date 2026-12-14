@@ -19,7 +19,11 @@ def test_sign_in_buttons_go_to_oauth2_start_and_return_to_the_page_asked_for():
 
 def test_page_loads_nothing_from_behind_the_login():
     html = WELCOME.read_text()
-    assert not re.search(r'(src|href)="/(?!/)', html), "assets under / need a sign-in; inline them instead"
+    # The icons are the exception: oauth2-proxy serves them without a sign-in (skip_auth_routes in the
+    # blackumber repo's deploy/oauth2-proxy.cfg).
+    public = {"/favicon.ico", "/favicon.svg", "/apple-touch-icon.png"}
+    paths = set(re.findall(r'(?:src|href)="(/(?!/)[^"]*)"', html))
+    assert paths <= public, f"assets under / need a sign-in; inline them instead: {paths - public}"
 
 
 def test_macro_good_direction_reaches_overview():
@@ -30,3 +34,14 @@ def test_macro_good_direction_reaches_overview():
     assert good["UNRATE"] == "down" and good["PAYEMS"] == "up"
     assert good.get("DFEDTARU") is None
     assert all(v in ("up", "down", None) for v in good.values())
+
+
+def test_favicons_served_at_root(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from dashboard.app import create_app
+    monkeypatch.setenv("DASHBOARD_DB", str(tmp_path / "t.db"))
+    if True:
+        client = TestClient(create_app(background=False))
+        for path, kind in (("/favicon.ico", "image/"), ("/favicon.svg", "image/svg"), ("/apple-touch-icon.png", "image/png")):
+            r = client.get(path)
+            assert r.status_code == 200 and r.headers["content-type"].startswith(kind), path
