@@ -39,6 +39,21 @@ export function Health({ onClose }: { onClose: () => void }) {
               <div className="stat"><span className="mlabel">This app</span><span className="mval num">{data.system.process_rss ? `${Math.round(data.system.process_rss / 1024 ** 2)} MB` : "–"}</span><span className="msub">memory · database {data.system.database ? `${(data.system.database / 1024 ** 2).toFixed(1)} MB` : "–"}</span></div>
             </div>
 
+            <h3>Panel checks</h3>
+            <p className="muted small">Does each panel have something to show? A feed can report that it is working and still leave its panel empty.
+              {" "}A problem that lasts 15 minutes raises an alert on the Alerts panel{data.alert_channels?.length ? ` and by ${data.alert_channels.join(" and ")}` : ""}.
+              {!data.alert_channels?.length && " No email or webhook is set up on the server yet, so alerts stay on the site."}</p>
+            {!(data.checks ?? []).length ? <p className="muted">The first check runs three minutes after a restart.</p> : (
+              <table className="sources">
+                <tbody>{(data.checks ?? []).map((c) => {
+                  const p = (data.problems ?? []).find((x) => x.id === c.id);
+                  return (
+                    <tr key={c.id}><td><strong>{c.label}</strong><div className="small muted clamp">{c.detail}</div></td>
+                      <td className={`nowrap ${c.ok ? "up" : p?.alerting ? "down" : "warn"}`}>{c.ok ? "Has data" : p?.alerting ? "Empty or broken" : "Checking"}</td>
+                      <td className="nowrap small muted">{p ? `since ${ago(p.since, data.now)}` : ""}</td><td /></tr>);
+                })}</tbody>
+              </table>)}
+
             <h3>Market gauges</h3>
             <table className="sources">
               <tbody>{data.jobs.map((j) => (

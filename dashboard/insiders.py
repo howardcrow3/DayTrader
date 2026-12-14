@@ -99,17 +99,30 @@ def score_congress(trades: list[dict], committees: dict, sectors: dict[str, str]
     return out
 
 
-def feed(insiders: list[dict], congress: list[dict], min_score: int, limit: int = 60) -> list[dict]:
-    """Both kinds merged, best first, newest breaking ties."""
-    items = [x for x in insiders + congress if x["score"] >= min_score]
-    items.sort(key=lambda x: (x["score"], x.get("filed", "")), reverse=True)
-    return items[:limit]
+QUIET_FLOOR = 15      # below this an item says nothing worth a row, even on a quiet day
+
+
+def feed(insiders: list[dict], congress: list[dict], min_score: int, limit: int = 60, min_items: int = 8) -> list[dict]:
+    """Both kinds merged, best first, newest breaking ties.
+
+    On a quiet day nothing clears `min_score` and the panel used to go blank, which reads as broken. So when
+    fewer than `min_items` clear it, the best of the rest fill in, marked `below` so the page can show them as
+    the quieter trades they are. Badges and "in the news" still use only what cleared the bar.
+    """
+    ranked = sorted(insiders + congress, key=lambda x: (x["score"], x.get("filed", "")), reverse=True)
+    items = [x for x in ranked if x["score"] >= min_score][:limit]
+    if len(items) < min_items:
+        rest = [x for x in ranked if QUIET_FLOOR <= x["score"] < min_score]
+        items += [{**x, "below": True} for x in rest[: min_items - len(items)]]
+    return items
 
 
 def ticker_flags(items: list[dict]) -> dict[str, dict]:
     """Best insider/congress item per ticker, for badges on the stock list."""
     best: dict[str, dict] = {}
     for x in items:
+        if x.get("below"):
+            continue  # shown to fill a quiet panel, not strong enough for a badge
         if not x.get("symbol"):
             continue  # Polymarket alerts have no ticker
         cur = best.get(x["symbol"])

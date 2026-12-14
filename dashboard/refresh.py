@@ -330,7 +330,8 @@ class Refresher:
         trades = insiders.score_congress(
             congress_over(self.store.get("congress_trades", []), icfg.get("congress_min_amount", 50_000)), self.store.get("committees", {}), self.store.get("sectors", {}),
             icfg.get("committee_sectors", {}), strong_buys, news_t, icfg.get("congress_cluster_days", 30))
-        items = insiders.feed(buys, trades + self.store.get("whale_alerts", []), icfg.get("min_score", 50), icfg.get("max_items", 80))
+        items = insiders.feed(buys, trades + self.store.get("whale_alerts", []), icfg.get("min_score", 50), icfg.get("max_items", 80),
+                               icfg.get("min_items", 8))
         self.store.put("insiders", items)
         self.store.put("insider_flags", insiders.ticker_flags(items))
 

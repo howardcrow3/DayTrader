@@ -49,6 +49,7 @@ export interface JobStatus { ok: boolean; at?: number; error?: string; error_at?
 
 export interface Reason { text: string; points: number }
 export interface InsiderItem {
+  below?: boolean;   // under the usual score bar; shown so a quiet day is not a blank panel
   id: string; kind: "insider" | "congress" | "whale"; symbol: string; company: string; who: string;
   value: number | null; trade_date: string; filed: string; url: string; score: number; reasons: Reason[]; cluster: string[];
   // Form 4 purchases
@@ -68,6 +69,7 @@ export interface Overview {
   sectors: SectorItem[];
   watchlist: StockItem[];
   trending: StockItem[];
+  problems?: Problem[];           // panels that have been empty or broken for a while
   macro: Macro[];
   economy_stocks?: { symbol: string; label: string; group?: string; quote: Quote | null }[];
   calendar: CalEvent[];
@@ -140,10 +142,13 @@ export interface Health {
   now: number; jobs: HealthJob[]; probe: { at?: number; rows?: ProbeRow[] };
   system: { memory?: { total: number; available: number; swap_total: number; swap_free: number }; process_rss?: number; disk?: { total: number; free: number }; database?: number; load?: number };
   core: Record<string, JobStatus>;
+  checks?: PanelCheck[]; problems?: Problem[]; checked_at?: number | null; alert_channels?: string[];
 }
+export interface PanelCheck { id: string; label: string; ok: boolean; detail: string }
+export interface Problem extends PanelCheck { since: number; alerting: boolean }
 
 export interface Monitor { id: string; kind: "price" | "move" | "keyword" | "signal"; label: string; symbol?: string; op?: "above" | "below"; value?: number; words?: string[]; only?: string | null; created: number }
-export interface Alert { id: string; monitor_id: string; monitor: string; kind: Monitor["kind"]; at: number; seen: boolean; title: string; detail?: string; symbol?: string; story_id?: string; url?: string }
+export interface Alert { id: string; monitor_id: string; monitor: string; kind: Monitor["kind"] | "system"; at: number; seen: boolean; title: string; detail?: string; symbol?: string; story_id?: string; url?: string }
 export interface MonitorDraft { kind: Monitor["kind"]; symbol: string; op: "above" | "below"; value: string; words: string; only: string }
 export interface MonitorData { monitors: Monitor[]; alerts: Alert[]; unseen: number; now: number; signal_kinds: string[] }
 
