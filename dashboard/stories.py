@@ -83,8 +83,11 @@ def entities(title: str, summary: str, tickers: list[str], companies: dict) -> s
     for m in NAME.findall(title):
         if m.split()[0] in LEAD_WORDS:
             m = " ".join(m.split()[1:])
-        if m and m.lower() not in STOP and len(m) > 3:
+        if m and m.lower() not in STOP and len(m) > 3 and m.lower() not in companies:   # a company already counts once, as its ticker
             ents.add(m.lower())
+            last = m.lower().split()[-1]
+            if m.count(" ") == 1 and len(last) > 3 and last not in STOP and last not in companies:
+                ents.add(last)      # "Jensen Huang" in one headline is "Huang" in the next
     return ents
 
 
@@ -119,7 +122,20 @@ def _overlap(ents: set[str], story_ents, size: int = 1) -> float:
     return min(0.15 * strong + 0.08 * (len(shared) - strong), 0.3)
 
 
-MIN_WORDS = 0.05   # shared names alone never join articles whose words have next to nothing in common; a shared stock needs less
+MIN_WORDS = 0.05   # shared names alone never join articles whose words have next to nothing in common
+ONE_LINK = 0.06    # one shared stock or name is not a story: "Amazon" in two headlines needs the words to agree as well
+SAME_EVENT = 0.02  # a shared stock plus another shared name: nearly any common words will do
+SEARCHED = 0.3
+_SQUASH = re.compile(r"[^a-z0-9]+")
+
+
+def drop_repeats(articles: list[dict]) -> list[dict]:
+    """Per-stock searches return the headline an outlet already gave us, often twice. Keep one copy,
+    the outlet's own when there is one."""
+    kept: dict[str, dict] = {}
+    for a in sorted(articles, key=lambda a: (a.get("source") in TICKER_FEEDS, a["published"])):
+        kept.setdefault(_SQUASH.sub(" ", a["title"].lower()).strip(), a)
+    return list(kept.values())
 
 
 def group(articles: list[dict], companies: dict | None = None, threshold: float = 0.18,
@@ -132,25 +148,34 @@ def group(articles: list[dict], companies: dict | None = None, threshold: float 
     `strong`. Returns stories, each {"id", "articles": [...], "entities": Counter}.
     """
     companies = {**COMPANIES, **(companies or {})}
-    arts = sorted(articles, key=lambda a: a["published"])
-    docs = [tokens(f"{a['title']} {a['title']} {a.get('summary', '')}") for a in arts]
+    arts = sorted(drop_repeats(articles), key=lambda a: a["published"])
+    docs = [tokens(f"{a['title']} {a['title']} {'' if a.get('source') in TICKER_FEEDS else a.get('summary', '')}") for a in arts]
     vecs = _tfidf(docs)
     stories: list[dict] = []
-    all_ents = [entities(a["title"], a.get("summary", ""), a.get("tickers", []), companies) for a in arts]
+    # A per-stock search stamps its ticker on whatever it returns ("Morgan Stanley rates Ford a buy" under MS),
+    # so for those only the headline's own words say what the article is about.
+    all_ents = [entities(a["title"], "", [], companies) if a.get("source") in TICKER_FEEDS
+                else entities(a["title"], a.get("summary", ""), a.get("tickers", []), companies) for a in arts]
     seen = Counter(e for ents in all_ents for e in ents)
     everywhere = {e for e, n in seen.items() if n > max(8, 0.04 * len(arts))}    # in the news all day: tells no two stories apart
     for a, v, found in zip(arts, vecs, all_ents):
         a["_entities"] = sorted(found)
         ents = found - everywhere
         best, best_sim = None, 0.0
+        searched = a.get("source") in TICKER_FEEDS
         for s in stories:
             if a["published"] - s["last"] > window_h * 3600:
                 continue
             cos = _cos(v, s["centroid"])
             sim = cos + _overlap(ents, s["entities"], len(s["articles"]))
             need = max(1, math.ceil(len(s["articles"]) / 3))
-            same_stock = any(e[0] == "$" and s["entities"].get(e, 0) >= need for e in ents)
-            if (cos >= strong or (sim >= threshold and cos > (0.02 if same_stock else MIN_WORDS))) and sim > best_sim:
+            shared = [e for e in ents if s["entities"].get(e, 0) >= need]
+            floor = ONE_LINK if len(shared) == 1 else SAME_EVENT if any(e[0] == "$" for e in shared) else MIN_WORDS
+            if searched:    # a search result joins only a story it plainly repeats; a shared name proves nothing here
+                ok = cos >= SEARCHED
+            else:
+                ok = cos >= strong or (sim >= threshold and cos > floor)
+            if ok and sim > best_sim:
                 best, best_sim = s, sim
         if best is None:
             best = {"id": a["id"], "articles": [], "centroid": {}, "entities": Counter(), "last": a["published"]}
@@ -179,14 +204,15 @@ WORLD_WEIGHT = 0.5
 
 
 def score(story: dict, now: float, boost_tickers: set[str], half_life_h: float = 6.0, tiers: dict | None = None) -> float:
-    names = {a["source"] for a in story["articles"]}
-    outlets = len(names)
+    own = [a for a in story["articles"] if a["source"] not in TICKER_FEEDS]     # search results are not outlets
+    names = {a["source"] for a in own}
+    outlets = len(names) or 0.5
     age_h = max(0.0, (now - story["last"]) / 3600)
     weight = 1.0
     if tiers is not None:   # an official release outranks the same story from an aggregator
-        outlets = newsintel.outlet_weight(names, tiers)
+        outlets = newsintel.outlet_weight(names, tiers) or 0.5
         weight = newsintel.TIER_WEIGHT[newsintel.best_tier(names, tiers)]
-    s = (outlets + 0.25 * len(story["articles"])) * 0.5 ** (age_h / half_life_h) * weight
+    s = (outlets + 0.25 * (len(own) or 1)) * 0.5 ** (age_h / half_life_h) * weight
     arts = story["articles"]
     if tiers is not None and sum(WORLD in (a.get("topics") or []) for a in arts) * 2 > len(arts) and not any(a.get("tickers") for a in arts):
         s *= WORLD_WEIGHT   # world news with no stock in it sits below market news in the main list; the World chip shows it all
