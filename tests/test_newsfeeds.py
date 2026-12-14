@@ -196,3 +196,40 @@ def test_kinds_for_world_headlines_seen_live():
     assert newsintel.classify("Iran claims three oil tankers hit mines and caught fire in the Strait of Hormuz") == "Conflict"
     assert newsintel.classify("Oil tankers reroute around the Cape") == "Energy"
     assert newsintel.classify("Pope Leo XIV appoints 7 new cardinals in first papal picks") is None
+
+
+def test_search_results_under_one_ticker_are_not_one_story():
+    """Seen live: seventeen analyst notes that a Morgan Stanley search returned became one 'story'."""
+    def f(i, title, summary="via Yahoo · Morgan Stanley kept its Overweight rating."):
+        return {"id": f"m{i}", "source": stories.FINNHUB_NEWS, "title": title, "summary": summary, "link": "",
+                "published": NOW - 3600 + i * 60, "topics": [], "tickers": ["MS"]}
+    notes = [f(1, "ExxonMobil gets 19% upside call from Morgan Stanley"), f(2, "Ford rated a buy with 29% upside by Morgan Stanley"),
+             f(3, "Disney price target raised at Morgan Stanley"), f(4, "Why Morgan Stanley Still Sees 107% Upside for SpaceX"),
+             f(5, "Alcoa fair value estimate lifted"), f(6, "REGENXBIO fair value under review")]
+    groups = stories.group(notes)
+    assert max(len(g["articles"]) for g in groups) <= 2
+
+
+def test_repeated_headlines_keep_the_outlets_copy():
+    a = _art("MarketWatch", "Netflix Just Won the World Cup Rights", ["NFLX"])
+    b = {**_art(stories.GOOGLE_NEWS, "Netflix just won the World Cup rights", ["NFLX"]), "id": "b"}
+    c = {**_art(stories.FINNHUB_NEWS, "Netflix Just Won the World Cup Rights!", ["NFLX"]), "id": "c"}
+    kept = stories.drop_repeats([c, b, a])
+    assert [k["source"] for k in kept] == ["MarketWatch"]
+    assert len(stories.group([a, b, c])[0]["articles"]) == 1
+
+
+def test_search_only_stories_score_below_an_outlets_story():
+    searched = {"articles": [_art(stories.FINNHUB_NEWS, f"Note {i}", ["MS"]) for i in range(10)], "last": NOW}
+    real = {"articles": [_art("CNBC", "Fed holds rates steady")], "last": NOW}
+    assert stories.score(searched, NOW, set()) < stories.score(real, NOW, set())
+
+
+def test_kind_goes_by_the_headline_then_by_most_of_the_story():
+    card = {"title": "Why Morgan Stanley Still Sees 107% Upside for SpaceX", "outlets": ["CNBC"],
+            "articles": [{"title": "ExxonMobil and crude oil prices"}, {"title": "A note"}, {"title": "Another note"}]}
+    assert newsintel.annotate(card, {}, {}, {}, NOW)["kind"] is None
+    card["articles"] = [{"title": "Crude oil prices jump"}, {"title": "OPEC meets"}, {"title": "A note"}]
+    assert newsintel.annotate(card, {}, {}, {}, NOW)["kind"] == "Energy"
+    assert newsintel.classify("South Korea's president says it is the cheapest time to buy stocks") != "Deal"
+    assert newsintel.classify("Acme agrees to buy Widget Co") == "Deal"

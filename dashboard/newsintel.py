@@ -15,6 +15,7 @@ below and is covered by a test.
 from __future__ import annotations
 
 import hashlib
+from collections import Counter
 import re
 
 DAY = 86400
@@ -27,7 +28,7 @@ UNLISTED_TIER = 3          # a source that is not a configured feed (a per-stock
 KINDS: list[tuple[str, re.Pattern]] = [(name, re.compile(rx, re.I)) for name, rx in [
     ("Earnings", r"\b(earnings|quarterly (results|profit|loss)|q[1-4] (results|profit|revenue)|beats? (estimates|expectations)|miss(es|ed)? (estimates|expectations)"
                  r"|guidance|full-year outlook|raises (its )?(outlook|forecast)|cuts (its )?(outlook|forecast)|profit warning|same-store sales)\b"),
-    ("Deal", r"\b(acquir\w+|acquisition|merger|merge[sd]?|takeover|buyout|to buy|agrees to (buy|sell)|stake in|spin[- ]?off|ipo|goes public|listing)\b"),
+    ("Deal", r"\b(acquir\w+|acquisition|merger|merge[sd]?|takeover|buyout|(deal|bid|offer|talks|set|plans?) to buy|agrees to (buy|sell)|stake in|spin[- ]?off|ipo|goes public|listing)\b"),
     ("Analyst call", r"\b(upgrade[sd]?|downgrade[sd]?|price target|initiates? coverage|overweight|underweight|outperform|underperform)\b"),
     ("Central bank", r"\b(fed|fomc|federal reserve|powell|ecb|lagarde|bank of (england|japan|canada)|boj|rate (cut|hike|decision|path)|interest rates?|monetary policy|central bank)\b"),
     ("Economic data", r"\b(cpi|pce|ppi|inflation (rate|report|data)|payrolls?|jobs report|jobless claims|unemployment rate|gdp|retail sales|consumer (sentiment|confidence)"
@@ -131,6 +132,10 @@ def lead_lag(card: dict, trail: dict, quotes: dict, now: float, min_move: float 
 def annotate(card: dict, tiers: dict[str, int], trail: dict, quotes: dict, now: float) -> dict:
     """The fields this module adds to a story card."""
     tier = best_tier(card.get("outlets", []), tiers)
-    titles = [card.get("title") or ""] + [a.get("title") or "" for a in card.get("articles", [])]
-    return {"tier": tier, "tier_label": TIER_LABEL[tier], "kind": classify(*titles),
+    kind = classify(card.get("title") or "")
+    if kind is None:    # the headline does not say: go by what most of the other headlines say, not by any one of them
+        votes = Counter(k for k in (classify(a.get("title") or "") for a in card.get("articles", [])) if k)
+        best = votes.most_common(1)
+        kind = best[0][0] if best and best[0][1] * 2 >= len(card.get("articles", [])) else None
+    return {"tier": tier, "tier_label": TIER_LABEL[tier], "kind": kind,
             "lead": lead_lag(card, trail, quotes, now)}
