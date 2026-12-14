@@ -84,7 +84,8 @@ class Refresher:
 
         yahoo_syms = [m["symbol"] for m in markets] + [s["symbol"] for s in sectors]
         watched = [s for s in monitors.symbols(self.store) if not s.startswith("^") and "=" not in s]   # monitors need quotes too
-        stock_syms = list(dict.fromkeys(watch + trend + watched))
+        shown = [s["symbol"] for s in self.cfg.get("economy", {}).get("stocks", [])]      # stocks on the Economy panel
+        stock_syms = list(dict.fromkeys(watch + shown + trend + watched))
         key, secret = os.environ.get("ALPACA_KEY_ID"), os.environ.get("ALPACA_SECRET_KEY")
         tiingo_key = os.environ.get("TIINGO_API_KEY")
         use_alpaca = provider == "alpaca" and key and secret
@@ -96,7 +97,7 @@ class Refresher:
             yahoo_syms = [m["symbol"] for m in markets]
             cap = int(self.cfg["quotes"].get("tiingo_monthly_symbols", 450))
             stock_syms, budget = tiingo.within_symbol_budget(
-                self.store.get("tiingo_symbols", {}), stock_syms, watch + [s["symbol"] for s in sectors] + extra, cap)
+                self.store.get("tiingo_symbols", {}), stock_syms, watch + shown + [s["symbol"] for s in sectors] + extra, cap)
             self.store.put("tiingo_symbols", budget)
         elif not use_alpaca:
             yahoo_syms += stock_syms

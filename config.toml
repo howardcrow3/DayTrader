@@ -287,6 +287,94 @@ transform = "yoy"
 unit = "%"
 note = "Year over year"
 
+# Freight and shipping: how much is moving and what it costs to move it. All monthly, from FRED.
+[[macro]]
+label = "Cass freight shipments"
+fred = "FRGSHPUSM649NCIS"
+group = "Freight and shipping"
+good = "up"
+transform = "yoy"
+unit = "%"
+note = "Year over year. Truck, rail and parcel shipments billed through Cass, across North America"
+
+[[macro]]
+label = "Cass freight spending"
+fred = "FRGEXPUSM649NCIS"
+group = "Freight and shipping"
+transform = "yoy"
+unit = "%"
+note = "Year over year. What shippers paid: volume times rates"
+
+[[macro]]
+label = "Truck tonnage"
+fred = "TRUCKD11"
+group = "Freight and shipping"
+good = "up"
+transform = "yoy"
+unit = "%"
+note = "Year over year, American Trucking Associations index"
+
+[[macro]]
+label = "Freight services index"
+fred = "TSIFRGHT"
+group = "Freight and shipping"
+good = "up"
+transform = "yoy"
+unit = "%"
+note = "Year over year. All for-hire freight: truck, rail, water, pipeline and air"
+
+[[macro]]
+label = "Rail intermodal"
+fred = "RAILFRTINTERMODALD11"
+group = "Freight and shipping"
+good = "up"
+transform = "yoy"
+unit = "%"
+note = "Year over year. Containers and trailers moved by rail, a read on imports and retail goods"
+
+[[macro]]
+label = "Rail carloads"
+fred = "RAILFRTCARLOADSD11"
+group = "Freight and shipping"
+good = "up"
+transform = "yoy"
+unit = "%"
+note = "Year over year. Bulk goods by rail: coal, grain, chemicals"
+
+[[macro]]
+label = "Parcel delivery prices"
+fred = "PCU492110492110"
+group = "Freight and shipping"
+transform = "yoy"
+unit = "%"
+note = "Year over year. Producer prices for couriers and express delivery, the business FedEx and UPS are in"
+
+# Stocks shown beside an Economy group: the companies that carry the freight.
+[[economy.stocks]]
+symbol = "FDX"
+label = "FedEx"
+group = "Freight and shipping"
+
+[[economy.stocks]]
+symbol = "UPS"
+label = "UPS"
+group = "Freight and shipping"
+
+[[economy.stocks]]
+symbol = "UNP"
+label = "Union Pacific"
+group = "Freight and shipping"
+
+[[economy.stocks]]
+symbol = "ODFL"
+label = "Old Dominion"
+group = "Freight and shipping"
+
+[[economy.stocks]]
+symbol = "IYT"
+label = "Transport stocks fund"
+group = "Freight and shipping"
+
 # Left out because they refuse or no longer exist: BLS's feed (403 from cloud servers; its releases
 # still reach the Calendar from the saved schedule) and Yahoo Finance's rssindex (404).
 [news]

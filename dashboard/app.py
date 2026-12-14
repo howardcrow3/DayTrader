@@ -113,7 +113,8 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         watch = [{"symbol": s, "quote": drawn(quotes.get(s)), "insider": flags.get(s)} for s in cfg["quotes"].get("watchlist", [])]
         trend = [{**t, "quote": drawn(quotes.get(t["symbol"])), "insider": flags.get(t["symbol"])} for t in store.get("trending", [])]
         good = {m["fred"]: m.get("good") for m in cfg["macro"]}
-        macro = [{**m, "good": good.get(m["fred"]), "series": m["series"][-60:] if m.get("series") else []} for m in store.get("macro", [])]
+        groups = {m["fred"]: m.get("group") for m in cfg["macro"]}
+        macro = [{**m, "good": good.get(m["fred"]), "group": groups.get(m["fred"]), "series": m["series"][-60:] if m.get("series") else []} for m in store.get("macro", [])]
         # Daily series would show only ~2 months in 60 points: send the last 3 years of daily data instead.
         for m, full in zip(macro, store.get("macro", [])):
             if full.get("series") and len(full["series"]) > 400:
@@ -126,6 +127,7 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
             "watchlist": watch,
             "trending": trend,
             "macro": macro,
+            "economy_stocks": [{**s, "quote": drawn(quotes.get(s["symbol"]))} for s in cfg.get("economy", {}).get("stocks", [])],
             "calendar": store.get("calendar", []),
             "status": store.get("status", {}),
             "live_channels": [c["name"] for c in cfg.get("live", [])],

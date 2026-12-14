@@ -52,6 +52,7 @@ def summarize(item: dict, obs: list[tuple[str, float]]) -> dict:
         "unit": item.get("unit", ""),
         "decimals": item.get("decimals", 1),
         "note": item.get("note", ""),
+        "group": item.get("group"),
         "latest": latest,
         "prior": prior,
         "year_ago": year_ago,
