@@ -233,3 +233,38 @@ def test_kind_goes_by_the_headline_then_by_most_of_the_story():
     assert newsintel.annotate(card, {}, {}, {}, NOW)["kind"] == "Energy"
     assert newsintel.classify("South Korea's president says it is the cheapest time to buy stocks") != "Deal"
     assert newsintel.classify("Acme agrees to buy Widget Co") == "Deal"
+
+
+def test_freight_group_and_its_stocks_reach_the_economy_panel(tmp_path):
+    from fastapi.testclient import TestClient
+    from dashboard.app import create_app
+    from dashboard.sources import fred
+    cfg = load_config()
+    freight = [m for m in cfg["macro"] if m.get("group") == "Freight and shipping"]
+    assert {"FRGSHPUSM649NCIS", "TRUCKD11", "TSIFRGHT", "PCU492110492110"} <= {m["fred"] for m in freight} and len(freight) >= 6
+    assert len({m["fred"] for m in cfg["macro"]}) == len(cfg["macro"])
+    shown = [s["symbol"] for s in cfg["economy"]["stocks"]]
+    assert shown[:2] == ["FDX", "UPS"]
+    store = Store(tmp_path / "t.db")
+    obs = [(f"2025-{m:02d}-01", 100.0 + m) for m in range(1, 13)] + [(f"2026-{m:02d}-01", 104.0 + m) for m in range(1, 12)]
+    store.put("macro", [fred.summarize(m, obs) for m in cfg["macro"]])
+    store.put("quotes", {"FDX": {"symbol": "FDX", "price": 301.5, "prev_close": 300.0, "change": 1.5, "change_pct": 0.5, "points": [], "source": "test"}})
+    o = TestClient(create_app(cfg, store, background=False)).get("/api/overview").json()
+    by = {m["fred"]: m for m in o["macro"]}
+    assert by["TRUCKD11"]["group"] == "Freight and shipping" and by["UNRATE"]["group"] is None
+    assert by["TRUCKD11"]["unit"] == "%" and by["TRUCKD11"]["latest"][1] == pytest.approx((115 / 111 - 1) * 100, abs=0.01)
+    stocks = {s["symbol"]: s for s in o["economy_stocks"]}
+    assert stocks["FDX"]["quote"]["price"] == 301.5 and stocks["FDX"]["label"] == "FedEx" and stocks["UPS"]["quote"] is None
+
+
+def test_a_company_named_only_in_one_summary_is_a_passing_mention():
+    """Seen live: NVDA on "Why is Lula meeting Xi" because another article's summary mentioned Nvidia's chips."""
+    a = {**_art("New York Times World", "Rare Earth Shortages Raise the Stakes for Trump's Meeting With Xi"), "id": "r1",
+         "summary": "Shortages threaten production of Nvidia's advanced chips ahead of the Trump Xi meeting."}
+    b = {**_art("Al Jazeera", "Why is Lula meeting Xi at Trump's G20 meeting?"), "id": "r2", "summary": "Trump Xi meeting talks on rare earth shortages."}
+    g = stories.group([a, b])
+    assert len(g) == 1 and stories.story_tickers(g[0]) == []
+    solo = stories.group([{**_art("CNBC", "The iPhone maker posts a record quarter"), "summary": "Apple beat estimates."}])
+    assert stories.story_tickers(solo[0]) == ["AAPL"]              # the only article brings it up: that is the subject
+    named = stories.group([{**_art("CNBC", "Nvidia tops estimates"), "summary": ""}])
+    assert stories.story_tickers(named[0]) == ["NVDA"]

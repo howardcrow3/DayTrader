@@ -15,6 +15,7 @@ import re
 import time
 from collections import Counter, defaultdict
 from . import newsintel
+from .sources.news import TICKER_RE
 
 log = logging.getLogger("dashboard.stories")
 
@@ -160,6 +161,7 @@ def group(articles: list[dict], companies: dict | None = None, threshold: float 
     everywhere = {e for e, n in seen.items() if n > max(8, 0.04 * len(arts))}    # in the news all day: tells no two stories apart
     for a, v, found in zip(arts, vecs, all_ents):
         a["_entities"] = sorted(found)
+        a["_headline"] = sorted(e[1:] for e in entities(a["title"], "", TICKER_RE.findall(a["title"]), companies) if e[0] == "$")
         ents = found - everywhere
         best, best_sim = None, 0.0
         searched = a.get("source") in TICKER_FEEDS
@@ -246,7 +248,7 @@ def story_tickers(story: dict, limit: int = 6) -> list[str]:
     Financial and pinned AVGO on that story. A ticker from such an article counts only when another,
     ordinary article in the story names it too, or when the story has no ordinary articles at all.
     """
-    strong, weak, ordinary = Counter(), Counter(), 0
+    strong, weak, passing, ordinary = Counter(), Counter(), Counter(), 0
     for a in story["articles"]:
         # in the order the article gives them, so ties come out the same way on every run
         named = list(dict.fromkeys(list(a.get("tickers", [])) + [e[1:] for e in a.get("_entities", []) if e.startswith("$")]))
@@ -254,7 +256,14 @@ def story_tickers(story: dict, limit: int = 6) -> list[str]:
             weak.update(named)
         else:
             ordinary += 1
-            strong.update(named)
+            # Named in the headline, the article is about it. Named only further down ("...threaten production of
+            # Nvidia's chips" in a piece on a Trump-Xi meeting), it is a passing mention.
+            headline = a.get("_headline")
+            strong.update(t for t in named if headline is None or t in headline)
+            passing.update(t for t in named if headline is not None and t not in headline)
+    for t, n in passing.items():
+        if t in strong or n * 2 > ordinary:     # most of the story's articles bring it up, so it is not in passing
+            strong[t] += n
     if ordinary >= 4:   # in a big story one passing mention does not make it a story about that stock
         strong = Counter({t: n for t, n in strong.items() if n >= 2})
     for t, n in weak.items():
