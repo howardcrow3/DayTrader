@@ -418,6 +418,11 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
     def index():
         return FileResponse(STATIC / "index.html")
 
+    # Browsers ask for these at the site root; the build copies them from web/public into static/.
+    for icon in ("favicon.ico", "favicon.svg", "apple-touch-icon.png"):
+        app.add_api_route(f"/{icon}", (lambda name: lambda: FileResponse(STATIC / name, headers={"Cache-Control": "public, max-age=86400"}))(icon),
+                          methods=["GET"], include_in_schema=False)
+
     @app.get("/welcome", response_class=HTMLResponse)
     def welcome():
         """The pre-sign-in page. On the hosted site oauth2-proxy shows it to anyone not signed in; this route
