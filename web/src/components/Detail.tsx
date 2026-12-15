@@ -189,7 +189,13 @@ function StoryDetail({ id, overview }: { id: string; overview?: Overview }) {
   const story = useQuery({ queryKey: ["story", id], queryFn: () => api.story(id) });
   const open = useOpenDetail();
   const s = story.data ?? overview?.stories.find((x) => x.id === id);
-  if (!s) return <p className="empty">{story.isError ? "This story has aged out." : "Loading…"}</p>;
+  if (!s) {
+    if (!story.isError) return <p className="empty">Loading…</p>;
+    // Only the server saying it has never heard of the story means it aged out; anything else (a dropped
+    // connection, an expired sign-in) is worth another try.
+    const gone = /unknown story/.test(String(story.error));
+    return <p className="empty">{gone ? "This story has aged out." : <>Couldn't load this story. <button className="link" onClick={() => story.refetch()}>Try again</button></>}</p>;
+  }
   const span = Math.max(1, s.last - s.first);
   const tone = s.tone ? TONE[s.tone] : null;
   return (
