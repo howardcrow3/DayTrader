@@ -207,7 +207,12 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
 
     @app.get("/api/story/{story_id}")
     def story(story_id: str):
-        card = next((s for s in store.get("stories", []) if s["id"] == story_id), None)
+        cards = store.get("stories", [])
+        # An id from before the last refresh: the story may have taken another id when it merged, or left the list.
+        moved = store.get("story_alias", {}).get(story_id) or store.get("story_members", {}).get(story_id)
+        card = (next((s for s in cards if s["id"] == story_id), None)
+                or next((s for s in cards if moved and s["id"] == moved), None)
+                or next((s for s in store.get("story_archive", []) if s["id"] in (story_id, moved)), None))
         if not card:
             raise HTTPException(404, "unknown story")
         return card

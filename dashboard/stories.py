@@ -392,6 +392,8 @@ async def build(store, cfg: dict, summarizer: Summarizer | None, now: float | No
     # Grouping compares every article with every story: seconds of work once there are a thousand articles.
     # It runs on a worker thread so the page keeps answering meanwhile.
     stories = await asyncio.to_thread(group, items, scfg.get("companies"), scfg.get("threshold", 0.18), scfg.get("strong", 0.5))
+    prev_cards = store.get("stories", [])
+    links = keep_ids(stories, store.get("story_members", {}), store.get("story_alias", {}))
     boost = set(cfg["quotes"].get("watchlist", [])) | {t["symbol"] for t in store.get("trending", [])}
     cache: dict = store.get("summaries", {})
     cards = []
@@ -423,4 +425,56 @@ async def build(store, cfg: dict, summarizer: Summarizer | None, now: float | No
         out.append(card)
     keep = {c["id"] for c in out}
     store.put("summaries", {k: v for k, v in cache.items() if k in keep})
+    # A link to a story (a card the page already shows, an alert, a signal) must keep opening it after the next
+    # refresh: remember which story each article is in, where an old id went, and the cards that left the list.
+    horizon = now - scfg.get("window_hours", 48) * 3600
+    store.put("story_members", {a["id"]: s["id"] for s in stories for a in s["articles"]})
+    store.put("story_alias", links)
+    archive = {c["id"]: c for c in store.get("story_archive", []) if c["last"] >= horizon and c["id"] not in keep}
+    archive.update({c["id"]: c for c in prev_cards if c["id"] not in keep and c["last"] >= horizon})
+    store.put("story_archive", sorted(archive.values(), key=lambda c: -c["last"])[:ARCHIVE_MAX])
     return out
+
+
+ARCHIVE_MAX = 300
+ALIAS_MAX = 2000
+
+
+def keep_ids(stories: list[dict], members: dict[str, str], alias: dict[str, str]) -> dict[str, str]:
+    """Give each story the id it had last run, so links to it keep working.
+
+    `group` names a story after its earliest article, so an article fetched late with an earlier time
+    (per-stock searches often are) renamed the story, and a card opened from the page answered
+    "aged out" a minute after it was drawn. Each story now keeps the old id most of its articles had;
+    a story seen for the first time is named after its first article as before. Returns the alias map:
+    every id that no longer names a story, pointing at the story that holds most of its articles.
+    """
+    votes: list[tuple[int, int, str, dict]] = []
+    for i, s in enumerate(stories):
+        tally = Counter(members[a["id"]] for a in s["articles"] if a["id"] in members)
+        votes += [(n, -i, old, s) for old, n in tally.items()]
+    taken: set[str] = set()
+    named: set[int] = set()
+    for n, _, old, s in sorted(votes, key=lambda v: (-v[0], -v[1])):
+        if old not in taken and id(s) not in named:
+            s["id"] = old
+            taken.add(old)
+            named.add(id(s))
+    for s in stories:   # new stories: the first article's id, unless an older story already holds that name
+        if id(s) not in named:
+            if s["id"] in taken:
+                s["id"] = next((a["id"] for a in s["articles"] if a["id"] not in taken), f"{s['id']}-{len(taken)}")
+            taken.add(s["id"])
+    links = {k: v for k, v in alias.items() if k not in taken}
+    for old, n, s in sorted({(old, n, id(s)): (old, n, s) for n, _, old, s in votes}.values(), key=lambda v: v[1]):
+        if old not in taken:
+            links[old] = s["id"]     # the most articles wins: sorted by count, the last write is the largest
+    current = {s["id"] for s in stories}
+    resolved = {}
+    for k, v in links.items():   # follow chains (a -> b -> c) to a story that exists now
+        seen = {k}
+        while v not in current and v in links and v not in seen:
+            seen.add(v)
+            v = links[v]
+        resolved[k] = v
+    return dict(list(resolved.items())[-ALIAS_MAX:])

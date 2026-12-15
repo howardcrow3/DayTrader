@@ -74,3 +74,43 @@ def test_prompt_lists_sources():
     groups = stories.group([dict(a) for a in ARTICLES[:4]])
     p = stories.build_prompt(stories.to_card(groups[0], NOW, set(), None))
     assert p.count("\n- [") == 4 and "[Bloomberg," in p
+
+
+def test_story_keeps_its_id_when_an_earlier_article_joins(tmp_path):
+    # Seen live: a card opened from the page said "aged out" for a story from that morning. The story was
+    # named after its earliest article, and a per-stock search fetched later added an earlier one.
+    store = Store(tmp_path / "t.db")
+    store.add_news([dict(a) for a in ARTICLES])
+    cfg = {"quotes": {"watchlist": []}, "stories": {}}
+    first = asyncio.run(stories.build(store, cfg, None, now=NOW))
+    nv = next(c for c in first if "NVDA" in c["tickers"])
+    store.add_news([art(11, "Barron's", "Nvidia CEO Huang to unveil new chip platform today", 120)])
+    second = asyncio.run(stories.build(store, cfg, None, now=NOW + 300))
+    again = next(c for c in second if "NVDA" in c["tickers"])
+    assert again["id"] == nv["id"] and again["count"] == 5
+    assert len({c["id"] for c in second}) == len(second)
+
+
+def test_keep_ids_aliases_a_merged_story():
+    a, b = {"id": "a1", "articles": [{"id": "a1"}, {"id": "a2"}, {"id": "a3"}]}, {"id": "a9", "articles": [{"id": "a9"}]}
+    links = stories.keep_ids([a, b], {"a1": "s1", "a2": "s1", "a3": "s2", "a9": "s9"}, {"old": "s2"})
+    assert a["id"] == "s1" and b["id"] == "s9"
+    assert links == {"old": "s1", "s2": "s1"}
+
+
+def test_story_endpoint_finds_moved_and_dropped_stories(tmp_path):
+    from fastapi.testclient import TestClient
+    from dashboard.app import create_app
+    from dashboard.config import load_config
+    store = Store(tmp_path / "t.db")
+    store.put("stories", [{"id": "s1", "title": "Now", "last": NOW}])
+    store.put("story_alias", {"s2": "s1"})
+    store.put("story_members", {"a7": "s1"})
+    store.put("story_archive", [{"id": "s5", "title": "Earlier", "last": NOW - 3600}])
+    api = TestClient(create_app(load_config(), store, background=False))
+    assert api.get("/api/story/s1").json()["title"] == "Now"
+    assert api.get("/api/story/s2").json()["title"] == "Now"     # merged into s1
+    assert api.get("/api/story/a7").json()["title"] == "Now"     # an id from before ids were kept
+    assert api.get("/api/story/s5").json()["title"] == "Earlier"  # fell off the list, still within the window
+    r = api.get("/api/story/nope")
+    assert r.status_code == 404 and r.json()["detail"] == "unknown story"
