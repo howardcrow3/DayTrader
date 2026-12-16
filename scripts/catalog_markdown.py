@@ -26,13 +26,13 @@ def cell(text: str) -> str:
 
 
 def table(sources: list[dict]) -> str:
-    rows = ["| Source | Covers | Key | Limits | Format | AWS | On dashboard | Rec | Notes |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    rows = ["| Source | Covers | Key | Limits | Format | AWS | Licence | On dashboard | Rec | Notes |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     order = {"works": 0, "in_use": 1, "untested": 2, "rate_limited": 3, "blocked": 4, "dead": 5}
     for s in sorted(sources, key=lambda s: (not s["in_dashboard"], order[s["aws"]], s["name"].lower())):
         rows.append("| " + " | ".join([
             f"[{cell(s['name'])}]({s['url']})", cell(s["covers"]), s["key"], cell(s["limits"]),
-            cell(s["format"]), AWS.get(s["aws"], s["aws"]), "yes" if s["in_dashboard"] else "",
+            cell(s["format"]), AWS.get(s["aws"], s["aws"]), s["licence"], "yes" if s["in_dashboard"] else "",
             s["recommend"], cell(s["notes"]),
         ]) + " |")
     return "\n".join(rows)
@@ -46,7 +46,8 @@ def document(sources: list[dict]) -> str:
         "not this file. Test sources from the EC2 server with `python -m scripts.probe_sources --update`.",
         "",
         "AWS: works = confirmed from EC2; in use = live on the dashboard, not flagged; untested = not yet "
-        "fetched from EC2. Rec = recommendation for sources not yet on the dashboard.",
+        "fetched from EC2. Rec = recommendation for sources not yet on the dashboard. Licence = what the data "
+        "lake may do with it: open, attribution, personal (private research only) or display (never stored).",
     ]
     for area, title in AREAS:
         parts += ["", f"## {title}", "", table([s for s in sources if s["area"] == area])]
