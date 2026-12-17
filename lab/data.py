@@ -55,57 +55,69 @@ def refresh_assets(store: Store, client: alpaca_bars.Client) -> pd.DataFrame:
     return assets
 
 
-def bar_keys(store: Store, year: int) -> list[str]:
-    return [k for k in store.keys(f"bars/alpaca/{year}/") if k.endswith(".parquet")]
+ROOT = "bars/alpaca"   # the lake keeps unadjusted bars the same way under its own root (lake/bars.py)
 
 
-def write_part(store: Store, year: int, name: str, df: pd.DataFrame) -> None:
-    store.put_frame(f"bars/alpaca/{year}/{name}.parquet", compact(df.sort_values(["symbol", "date"])))
+def _kw(adjustment: str) -> dict:
+    return {} if adjustment == "all" else {"adjustment": adjustment}
 
 
-def backfill(store: Store, client: alpaca_bars.Client, start: str, today: dt.date | None = None) -> list[int]:
+def bar_keys(store: Store, year: int, root: str = ROOT) -> list[str]:
+    return [k for k in store.keys(f"{root}/{year}/") if k.endswith(".parquet")]
+
+
+def write_part(store: Store, year: int, name: str, df: pd.DataFrame, root: str = ROOT) -> None:
+    store.put_frame(f"{root}/{year}/{name}.parquet", compact(df.sort_values(["symbol", "date"])))
+
+
+def backfill(store: Store, client: alpaca_bars.Client, start: str, today: dt.date | None = None,
+             root: str = ROOT, adjustment: str = "all", assets: pd.DataFrame | None = None) -> list[int]:
     """Parts of 1,000 symbols per year; finished parts and years are skipped, so a cut-off run resumes."""
     today = today or dt.date.today()
-    assets = store.get_frame("universe/assets.parquet")
+    if assets is None:
+        assets = store.get_frame("universe/assets.parquet")
     if assets is None:
         assets = refresh_assets(store, client)
     symbols = listed(assets)
     done = []
     for year in range(int(start[:4]), today.year + 1):
-        if store.exists(f"bars/alpaca/{year}/_done.json"):
+        if store.exists(f"{root}/{year}/_done.json"):
             continue
         y_start = max(start, f"{year}-01-01")
         y_end = min(f"{year}-12-31", (today - dt.timedelta(days=1)).isoformat())
         if y_start > y_end:
             continue
-        have = set(bar_keys(store, year))
+        have = set(bar_keys(store, year, root))
         for n, i in enumerate(range(0, len(symbols), PART_SYMBOLS)):
-            key = f"bars/alpaca/{year}/p{n:04d}.parquet"
+            key = f"{root}/{year}/p{n:04d}.parquet"
             if key in have:
                 continue
             group = symbols[i:i + PART_SYMBOLS]
-            frames = [client.bars(group[j:j + CHUNK], y_start, y_end) for j in range(0, len(group), CHUNK)]
+            frames = [client.bars(group[j:j + CHUNK], y_start, y_end, **_kw(adjustment))
+                      for j in range(0, len(group), CHUNK)]
             df = pd.concat(frames, ignore_index=True)
             del frames
-            write_part(store, year, f"p{n:04d}", df)
+            write_part(store, year, f"p{n:04d}", df, root)
             log.info("alpaca %s: part %d, %d/%d symbols, %d rows", year, n, i + len(group), len(symbols), len(df))
             del df
-        store.put_json(f"bars/alpaca/{year}/_done.json", {"symbols": len(symbols), "through": y_end})
+        store.put_json(f"{root}/{year}/_done.json", {"symbols": len(symbols), "through": y_end})
         done.append(year)
     return done
 
 
-def update_recent(store: Store, client: alpaca_bars.Client, days: int = 10, today: dt.date | None = None) -> int:
+def update_recent(store: Store, client: alpaca_bars.Client, days: int = 10, today: dt.date | None = None,
+                  root: str = ROOT, adjustment: str = "all", assets: pd.DataFrame | None = None) -> int:
     """Fetch the last few days for active listed symbols as a new small part."""
     today = today or dt.date.today()
-    assets = refresh_assets(store, client)
+    if assets is None:
+        assets = refresh_assets(store, client)
     symbols = listed(assets[assets["status"] == "active"])
     start = (today - dt.timedelta(days=days)).isoformat()
     end = (today - dt.timedelta(days=1)).isoformat()
-    fresh = pd.concat([client.bars(symbols[i:i + CHUNK], start, end) for i in range(0, len(symbols), CHUNK)],
-                      ignore_index=True)
+    fresh = pd.concat([client.bars(symbols[i:i + CHUNK], start, end, **_kw(adjustment))
+                       for i in range(0, len(symbols), CHUNK)], ignore_index=True)
     for year, part in fresh.groupby(fresh["date"].str[:4]):
-        write_part(store, int(year), f"u{today:%Y%m%d}", part)
+        write_part(store, int(year), f"u{today:%Y%m%d}", part, root)
     return len(fresh)
 
 

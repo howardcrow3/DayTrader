@@ -1,0 +1,25 @@
+[Unit]
+Description=Lake: unadjusted bars, corporate actions, SEC tickers, security master, look-ahead check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=daytrader
+Group=daytrader
+WorkingDirectory=/opt/lab
+# Shares the lab's lock: the lab and the lake never run heavy jobs at the same time on this box.
+# The code is the checkout lab-nightly keeps current (it runs earlier the same morning).
+ExecStart=/usr/bin/flock /opt/lab/.lab.lock /opt/lab/.venv/bin/python -m lake nightly
+TimeoutStartSec=6h
+Nice=10
+Environment=MALLOC_ARENA_MAX=2 ARROW_DEFAULT_MEMORY_POOL=system
+# Never squeeze the dashboard on this small box
+MemoryMax=550M
+MemorySwapMax=0
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/lab

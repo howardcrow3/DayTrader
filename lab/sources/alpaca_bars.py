@@ -81,13 +81,15 @@ class Client:
     def assets(self, status: str) -> pd.DataFrame:
         return parse_assets(self._get(ASSETS, {"status": status, "asset_class": "us_equity"}))
 
-    def bars(self, symbols: list[str], start: str, end: str) -> pd.DataFrame:
-        """Bars for a batch; a batch the API rejects (400) is split until the bad symbols are found and skipped."""
+    def bars(self, symbols: list[str], start: str, end: str, adjustment: str = "all") -> pd.DataFrame:
+        """Bars for a batch; a batch the API rejects (400) is split until the bad symbols are found and skipped.
+
+        adjustment: "all" (split and dividend adjusted, the lab's default) or "raw" (as traded, for the lake)."""
         symbols = [s for s in symbols if valid(to_alpaca(s))]
         if not symbols:
             return pd.DataFrame(columns=COLUMNS)
         try:
-            return self._bars(symbols, start, end)
+            return self._bars(symbols, start, end, adjustment)
         except httpx.HTTPStatusError as e:
             if e.response.status_code != 400:
                 raise
@@ -95,13 +97,14 @@ class Client:
                 log.warning("skipping %s: %s", symbols[0], e.response.text[:200])
                 return pd.DataFrame(columns=COLUMNS)
             mid = len(symbols) // 2
-            return pd.concat([self.bars(symbols[:mid], start, end), self.bars(symbols[mid:], start, end)],
+            return pd.concat([self.bars(symbols[:mid], start, end, adjustment),
+                              self.bars(symbols[mid:], start, end, adjustment)],
                              ignore_index=True)
 
-    def _bars(self, symbols: list[str], start: str, end: str) -> pd.DataFrame:
+    def _bars(self, symbols: list[str], start: str, end: str, adjustment: str = "all") -> pd.DataFrame:
         frames, token = [], None
         params = {"symbols": ",".join(to_alpaca(s) for s in symbols), "timeframe": "1Day", "start": start,
-                  "end": end, "adjustment": "all", "feed": "sip", "limit": 10000}
+                  "end": end, "adjustment": adjustment, "feed": "sip", "limit": 10000}
         while True:
             if token:
                 params["page_token"] = token

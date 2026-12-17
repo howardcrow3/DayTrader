@@ -32,3 +32,13 @@ default_licence = "personal"
 "SEC" = "open"
 "ECB" = "attribution"
 "BIS central bank speeches" = "attribution"
+
+[prices]
+# Unadjusted bars and corporate actions from Alpaca (free plan history starts 2016)
+history_start = "2016-01-01"
+# Ticker observations from SEC Form 3/4/5 data sets: earlier years map older tickers to companies
+tickers_start_year = 2012
+# `python -m lake check-delisted`: each must resolve to one security with its full price history
+delisted_probe = ["SIVB", "BBBY", "FRC", "SBNY", "TWTR"]
+# `python -m lake check-pit`: names with splits, dividends and ticker changes in the period
+pit_probe = ["AAPL", "NVDA", "TSLA", "GOOGL", "META", "AMZN", "KO", "XOM", "GE", "WMT"]
