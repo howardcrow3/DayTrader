@@ -1,0 +1,34 @@
+# Lake settings. Secrets never go here. The bucket comes from LAB_S3_BUCKET (the lab's bucket);
+# everything is written under the `lake/` prefix there, beside the lab's `lab/` prefix.
+
+[store]
+# Local copy. With LAB_KEEP_LOCAL=0 (the small server) nothing is kept on disk.
+data_dir = "data/lake"
+prefix = "lake"
+
+# Licence classes, decided per source (docs/lake.md):
+#   open         reuse freely (US government works)
+#   attribution  reuse with credit
+#   personal     private research only; never in a dataset for a released model
+#   display      never stored in the lake
+[news]
+# The dashboard's SQLite database. DASHBOARD_DB overrides; relative paths are from the repo root.
+dashboard_db = "data/dashboard.db"
+# Re-read this many seconds before the last archived item, in case of clock or commit skew.
+overlap_seconds = 600
+# Ids archived within this many days are remembered, so a headline the dashboard pruned and then
+# fetched again is not archived twice.
+remember_days = 14
+default_licence = "personal"
+
+# Sources not listed here are `personal`: newsrooms keep copyright in their headlines and summaries.
+[news.licence]
+"Federal Reserve" = "open"
+"Federal Reserve speeches" = "open"
+"BLS releases" = "open"
+"BEA releases" = "open"
+"Census indicators" = "open"
+"EIA Today in Energy" = "open"
+"SEC" = "open"
+"ECB" = "attribution"
+"BIS central bank speeches" = "attribution"

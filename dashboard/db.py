@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS news (
     summary TEXT,
     published REAL NOT NULL,
     topics TEXT NOT NULL DEFAULT '[]',
-    tickers TEXT NOT NULL DEFAULT '[]'
+    tickers TEXT NOT NULL DEFAULT '[]',
+    first_seen REAL
 );
 CREATE INDEX IF NOT EXISTS news_published ON news(published DESC);
 """
@@ -45,6 +46,13 @@ class Store:
         self.conn = sqlite3.connect(str(path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        # first_seen: when this server first stored the item. The news archive (lake/news.py) uses it as the
+        # time the public could know the headline, since feeds can backdate `published`. Older databases lack it.
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(news)")}
+        if "first_seen" not in cols:
+            self.conn.execute("ALTER TABLE news ADD COLUMN first_seen REAL")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS news_first_seen ON news(first_seen)")
+        self.conn.commit()
 
     # key/value -----------------------------------------------------------
     @_locked
@@ -70,12 +78,14 @@ class Store:
     @_locked
     def add_news(self, items: list[dict]) -> int:
         """Insert new items; returns how many were new."""
+        now = time.time()
         before = self.conn.total_changes
         self.conn.executemany(
-            "INSERT OR IGNORE INTO news(id, source, title, link, summary, published, topics, tickers) "
-            "VALUES(:id, :source, :title, :link, :summary, :published, :topics, :tickers)",
+            "INSERT OR IGNORE INTO news(id, source, title, link, summary, published, topics, tickers, first_seen) "
+            "VALUES(:id, :source, :title, :link, :summary, :published, :topics, :tickers, :first_seen)",
             [
-                {**i, "topics": json.dumps(i.get("topics", [])), "tickers": json.dumps(i.get("tickers", []))}
+                {**i, "topics": json.dumps(i.get("topics", [])), "tickers": json.dumps(i.get("tickers", [])),
+                 "first_seen": now}
                 for i in items
             ],
         )

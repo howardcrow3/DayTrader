@@ -1,0 +1,25 @@
+[Unit]
+Description=Lake: archive the dashboard's new headlines to S3 before they are pruned
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=daytrader
+Group=daytrader
+WorkingDirectory=/opt/lab
+# Read-only: the job opens the dashboard's database with mode=ro and never writes to /opt/daytrader
+Environment=DASHBOARD_DB=/opt/daytrader/data/dashboard.db
+Environment=MALLOC_ARENA_MAX=2 ARROW_DEFAULT_MEMORY_POOL=system
+ExecStart=/usr/bin/flock -n -E 0 /opt/lab/.lake-news.lock /opt/lab/.venv/bin/python -m lake news-archive
+TimeoutStartSec=10min
+Nice=10
+# Small job; never squeeze the dashboard
+MemoryMax=300M
+MemorySwapMax=0
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/lab

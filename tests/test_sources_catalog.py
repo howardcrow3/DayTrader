@@ -5,7 +5,7 @@ import httpx
 from scripts import probe_sources as ps
 
 REQUIRED = {"id", "name", "area", "kind", "url", "covers", "key", "limits", "format", "aws",
-            "checked", "in_dashboard", "recommend", "notes"}
+            "checked", "licence", "in_dashboard", "recommend", "notes"}
 
 
 def test_catalog_entries_are_complete_and_valid():
@@ -21,6 +21,7 @@ def test_catalog_entries_are_complete_and_valid():
         assert s["key"] in {"none", "free", "paid"}, s["id"]
         assert s["aws"] in ps.STATUSES, s["id"]
         assert s["recommend"] in {"add", "maybe", "no", ""}, s["id"]
+        assert s["licence"] in {"open", "attribution", "personal", "display"}, s["id"]
         assert s["url"].startswith("http"), s["id"]
         if s.get("probe"):
             assert s["probe"].startswith("https://"), s["id"]

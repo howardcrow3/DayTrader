@@ -1,0 +1,10 @@
+[Unit]
+Description=Archive new headlines to the lake every hour
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=3min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
