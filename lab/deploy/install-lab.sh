@@ -9,6 +9,7 @@
 #   lab-nightly.timer   Tue-Sat 10:15 UTC: pull the branch, then `python -m lab nightly`
 #                       (first run downloads ~10 years of history; later runs take minutes)
 #   lake-news.timer     hourly: copy the dashboard's new headlines to s3://<bucket>/lake/ (read-only on its db)
+#   lake-nightly.timer  Tue-Sat 11:30 UTC: `python -m lake nightly` (first run backfills bars and SEC tickers, hours)
 set -euo pipefail
 
 REPO="${LAB_REPO:-https://github.com/howardcrow3/DayTrader.git}"
@@ -52,12 +53,12 @@ for v in ALPACA_KEY_ID ALPACA_SECRET_KEY SEC_USER_AGENT TIINGO_API_KEY LAB_S3_BU
   grep -q "^$v=." /opt/lab/.env || echo "WARNING: $v is not set in /opt/lab/.env"
 done
 
-for u in lab-nightly.service lab-nightly.timer lab-fill.service lab-fill.timer lake-news.service lake-news.timer; do
+for u in lab-nightly.service lab-nightly.timer lab-fill.service lab-fill.timer lake-news.service lake-news.timer lake-nightly.service lake-nightly.timer; do
   install -m 644 "$HERE/$u" /etc/systemd/system/$u
 done
 systemctl daemon-reload
 if [ "${LAB_TIMERS:-1}" = "1" ]; then
-  systemctl enable --now lab-nightly.timer lab-fill.timer lake-news.timer
+  systemctl enable --now lab-nightly.timer lab-fill.timer lake-news.timer lake-nightly.timer
 else
   echo "LAB_TIMERS=0: timers installed but not enabled"
 fi

@@ -1,0 +1,10 @@
+[Unit]
+Description=Lake nightly run, Tue-Sat after the lab's
+
+[Timer]
+OnCalendar=Tue..Sat *-*-* 11:30:00 UTC
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
