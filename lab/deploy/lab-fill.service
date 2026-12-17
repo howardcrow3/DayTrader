@@ -12,8 +12,8 @@ ExecStart=/usr/bin/flock -n -E 0 /opt/lab/.lab.lock /opt/lab/.venv/bin/python -m
 TimeoutStartSec=50min
 Nice=10
 Environment=MALLOC_ARENA_MAX=2 ARROW_DEFAULT_MEMORY_POOL=system
-# Never squeeze the dashboard on this small box: the lab is killed first
-MemoryMax=550M
+# Never squeeze the dashboard (2 GB box, dashboard ~400 MB): the lab is killed first
+MemoryMax=1200M
 MemorySwapMax=0
 
 NoNewPrivileges=true
