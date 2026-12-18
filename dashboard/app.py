@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import json
 import logging
 import os
@@ -319,10 +320,17 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         return b
 
     @app.get("/api/lab")
-    def lab_ledger():
+    def lab_ledger(request: Request):
         """The research lab's ledger as the server last wrote it: every strategy tested and its verdict.
 
-        Read-only; the lab writes the file after each run (no orders, no keys in it)."""
+        Read-only; the lab writes the file after each run (no orders, no keys in it). The login
+        proxy lets this one path through so Claude's weekly run can read it, so the app itself
+        asks for the X-Lab-Token header to match LAB_API_TOKEN, and refuses everyone when no
+        token is set."""
+        want = os.environ.get("LAB_API_TOKEN", "")
+        got = request.headers.get("x-lab-token", "")
+        if not want or not hmac.compare_digest(want.encode(), got.encode()):
+            raise HTTPException(403, "lab token required")
         path = Path(os.environ.get("LAB_LEDGER_FILE", "/opt/lab/data/lab/ledger/public.json"))
         try:
             data = json.loads(path.read_text())

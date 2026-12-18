@@ -20,7 +20,10 @@ def fetch(name: str) -> str:
     url = os.environ.get("LAB_LEDGER_URL", DEFAULT_URL)
     if url and not os.environ.get("LAB_READER_KEY_ID"):
         import httpx
-        r = httpx.get(url, timeout=30)
+        # In Claude's cloud environment the network adds the X-Lab-Token header for blackumber.com
+        # (a network secret); LAB_API_TOKEN is only for running this elsewhere.
+        tok = os.environ.get("LAB_API_TOKEN")
+        r = httpx.get(url, timeout=30, headers={"X-Lab-Token": tok} if tok else None)
         r.raise_for_status()
         data = r.json()
         return data["summary"] if name == "summary" else json.dumps(data["entries"], indent=1)
