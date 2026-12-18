@@ -1,6 +1,7 @@
 """Runs strategy files through the engine, judges them and records the ledger."""
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
@@ -100,7 +101,19 @@ def summary_markdown(entries: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def write_summary(store: Store) -> str:
-    md = summary_markdown(ledger.load(store))
+PUBLIC_KEY = "ledger/public.json"
+
+
+def write_summary(store: Store, data_dir: Path | None = None) -> str:
+    """The ledger summary, to the store and (with data_dir) a local copy the dashboard serves
+    read-only at /api/lab, which is how Claude's weekly run sees the record."""
+    entries = ledger.load(store)
+    md = summary_markdown(entries)
     store.put_bytes("ledger/summary.md", md.encode())
+    if data_dir is not None:
+        out = Path(data_dir) / PUBLIC_KEY
+        out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"summary": md, "entries": entries}, default=str))
+        tmp.replace(out)
     return md

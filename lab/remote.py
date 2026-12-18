@@ -1,16 +1,29 @@
 """python -m lab.remote [summary|ledger]
 
-Reads the ledger the server wrote to S3, with the read-only key made by
-aws-setup.sh (LAB_READER_KEY_ID, LAB_READER_SECRET, LAB_S3_BUCKET). This is
-how Claude's weekly run sees past results; it cannot write anything.
+Reads the ledger the server wrote. This is how Claude's weekly run sees past
+results; it cannot write anything. Two ways, tried in order:
+  - LAB_LEDGER_URL (e.g. https://blackumber.com/api/lab): the dashboard's
+    read-only copy, no keys needed;
+  - S3 with the read-only key made by aws-setup.sh (LAB_READER_KEY_ID,
+    LAB_READER_SECRET, LAB_S3_BUCKET).
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 
+DEFAULT_URL = "https://blackumber.com/api/lab"
+
 
 def fetch(name: str) -> str:
+    url = os.environ.get("LAB_LEDGER_URL", DEFAULT_URL)
+    if url and not os.environ.get("LAB_READER_KEY_ID"):
+        import httpx
+        r = httpx.get(url, timeout=30)
+        r.raise_for_status()
+        data = r.json()
+        return data["summary"] if name == "summary" else json.dumps(data["entries"], indent=1)
     import boto3
     s3 = boto3.client("s3", aws_access_key_id=os.environ["LAB_READER_KEY_ID"],
                       aws_secret_access_key=os.environ["LAB_READER_SECRET"],
