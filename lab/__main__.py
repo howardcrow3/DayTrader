@@ -97,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
         for e in runner.run_new(store, s, only=Path(args.path).name):
             print(e["file"], e["verdict"], [f["gate"] for f in e.get("failed", [])])
     elif cmd == "report":
-        print(runner.write_summary(store))
+        print(runner.write_summary(store, s.data_dir))
     elif cmd == "breadth":
         out = breadth.write(store, s.data_dir)
         print(json.dumps(out["latest"]) if out else "not enough bars stored yet")
@@ -121,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
                                              for f in e.get("failed", []))]
         store.put_json(ledger.KEY, keep)
         print(f"removed {len(entries) - len(keep)} entries; {len(keep)} remain")
-        runner.write_summary(store)
+        runner.write_summary(store, s.data_dir)
     elif cmd == "nightly":
         # Each step in its own process, so memory one step used is back with the
         # system before the next starts (the server has 1 GB, shared with the dashboard).

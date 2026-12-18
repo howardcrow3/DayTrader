@@ -488,3 +488,12 @@ def test_trim_fill_penny_rule_and_untouched_names():
     out = data.trim_fill(pd.concat([shell, ok]), {})
     assert (out["symbol"] == "ZZZ").sum() == 100 + data.PENNY_DAYS + data.TAIL_DAYS
     assert (out["symbol"] == "OK").sum() == 300                # under $1 for only 10 days: kept
+
+
+def test_write_summary_leaves_a_local_copy_for_the_dashboard(tmp_path):
+    import json
+    from lab import runner
+    store = Store(tmp_path / "s")
+    md = runner.write_summary(store, tmp_path / "local")
+    out = json.loads((tmp_path / "local" / runner.PUBLIC_KEY).read_text())
+    assert out["summary"] == md and out["entries"] == []

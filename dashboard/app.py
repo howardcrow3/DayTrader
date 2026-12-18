@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import time
@@ -316,6 +317,18 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
                         current_signals(), watch, now)
         b["written"] = brief_ai.current(store.get("brief_ai"), b, now)
         return b
+
+    @app.get("/api/lab")
+    def lab_ledger():
+        """The research lab's ledger as the server last wrote it: every strategy tested and its verdict.
+
+        Read-only; the lab writes the file after each run (no orders, no keys in it)."""
+        path = Path(os.environ.get("LAB_LEDGER_FILE", "/opt/lab/data/lab/ledger/public.json"))
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            raise HTTPException(404, "the lab has not written its ledger yet")
+        return {**data, "written": path.stat().st_mtime}
 
     @app.get("/api/ticker/{symbol}")
     async def ticker_card(symbol: str):
