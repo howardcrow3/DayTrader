@@ -79,3 +79,20 @@ def test_keyless_csv_403_says_what_to_do(monkeypatch):
 
     with pytest.raises(RuntimeError, match="FRED_API_KEY"):
         run(go())
+
+
+def test_log_lines_hide_keys(caplog):
+    import logging
+
+    from dashboard.app import RedactSecrets
+
+    rec = logging.LogRecord("httpx", logging.INFO, __file__, 1, 'HTTP Request: %s %s "%s"',
+                            ("GET", "https://api.stlouisfed.org/fred/series/observations?series_id=DGS10&api_key=abc123&file_type=json",
+                             "HTTP/1.1 200 OK"), None)
+    RedactSecrets().filter(rec)
+    line = rec.getMessage()
+    assert "abc123" not in line and "api_key=***&file_type=json" in line and "200 OK" in line
+    for url in ("https://finnhub.io/api/v1/x?symbol=A&token=tok9", "https://x/y?apikey=k7"):
+        r = logging.LogRecord("httpx", logging.INFO, __file__, 1, "GET %s", (url,), None)
+        RedactSecrets().filter(r)
+        assert "tok9" not in r.getMessage() and "k7" not in r.getMessage()
