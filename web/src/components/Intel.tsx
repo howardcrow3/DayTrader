@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Aaii, Breadth, CotRow, Crypto, Curve, Debt, FearGreed, Fx, IntelData, JobState, Regime, Stress } from "../api";
 import { useOpenDetail } from "../detail";
 import { ago, compact, fmtChange, fmtDate, fmtPrice } from "../format";
@@ -60,6 +60,72 @@ function Dial({ score }: { score: number }) {
   );
 }
 
+const FG_ZONES: [number, number, string, string][] = [[0, 25, "fear2", "Extreme fear"], [25, 45, "fear1", "Fear"], [45, 55, "mid", "Neutral"], [55, 75, "greed1", "Greed"], [75, 100, "greed2", "Extreme greed"]];
+const FG_RANGES: [string, number][] = [["1M", 31], ["3M", 92], ["1Y", 366]];
+
+/** Width of an element in CSS pixels, kept current as it resizes. */
+function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+  const ref = useRef<T>(null), [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w];
+}
+
+/** Fear & greed over time on a fixed 0-100 scale, with the five zones shaded and labelled, dated axis and hover readout. */
+function FgTrend({ history }: { history: [string, number][] }) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const [range, setRange] = useState(92);
+  const [hover, setHover] = useState<number | null>(null);
+  const cut = new Date(Date.now() - range * 864e5).toISOString().slice(0, 10);
+  const recent = history.filter(([d]) => d >= cut), pts = recent.length > 1 ? recent : history;
+  const span = history.length ? (Date.parse(history[history.length - 1][0]) - Date.parse(history[0][0])) / 864e5 : 0;
+  const ranges = FG_RANGES.filter(([, days], i) => i === 0 || span > FG_RANGES[i - 1][1]);
+  const H = 150, L = 26, R = 92, T = 8, B = 20, w = Math.max(width, 200), pw = w - L - R, ph = H - T - B;
+  const y = (v: number) => T + ph * (1 - v / 100);
+  const t0 = pts.length ? Date.parse(pts[0][0]) : 0, t1 = pts.length ? Date.parse(pts[pts.length - 1][0]) : 1;
+  const x = (d: string) => L + (t1 > t0 ? ((Date.parse(d) - t0) / (t1 - t0)) * pw : pw / 2);
+  const path = pts.map(([d, v], i) => `${i ? "L" : "M"}${x(d).toFixed(1)} ${y(v).toFixed(1)}`).join(" ");
+  const last = pts[pts.length - 1], h = hover != null ? pts[hover] : null;
+  const ticks = pts.length < 2 ? [] : [0, Math.floor((pts.length - 1) / 2), pts.length - 1].filter((v, i, a) => a.indexOf(v) === i);
+  const onMove = (e: React.PointerEvent<SVGRectElement>) => {
+    const px = e.clientX - e.currentTarget.getBoundingClientRect().left + L;
+    let best = 0;
+    pts.forEach(([d], i) => { if (Math.abs(x(d) - px) < Math.abs(x(pts[best][0]) - px)) best = i; });
+    setHover(best);
+  };
+  return (
+    <div className="fg-trend" ref={ref}>
+      <div className="fg-trend-head">
+        <span className="hint">{h ? <>{fmtDate(h[0])}: <span className={`num ${fgTone(h[1])}`}>{h[1]}</span> ({FG_ZONES.find(([, t]) => h[1] < t || t === 100)![3].toLowerCase()})</>
+          : pts.length > 1 ? <>Daily score since {fmtDate(pts[0][0])}</> : "Trend fills in as daily scores are recorded."}</span>
+        {ranges.length > 1 && <div className="seg">{ranges.map(([k, days]) => <button key={k} className={range === days ? "on" : ""} aria-pressed={range === days} onClick={() => setRange(days)}>{k}</button>)}</div>}
+      </div>
+      {width > 0 && pts.length > 1 && (
+        <svg width={w} height={H} role="img" aria-label={`Fear and greed from ${pts[0][1]} on ${fmtDate(pts[0][0])} to ${last[1]} on ${fmtDate(last[0])}`}>
+          {FG_ZONES.map(([f, t, c, name]) => (
+            <g key={c} className={c}>
+              <rect x={L} y={y(t)} width={pw} height={y(f) - y(t)} className="fg-zone" />
+              <text x={L + pw + 8} y={(y(f) + y(t)) / 2} dy="0.35em" className="fg-zone-name">{name}</text>
+            </g>))}
+          {[25, 45, 55, 75].map((v) => <line key={v} x1={L} x2={L + pw} y1={y(v)} y2={y(v)} className="fg-grid" />)}
+          <line x1={L} x2={L + pw} y1={y(50)} y2={y(50)} className="fg-grid mid50" />
+          {[0, 25, 50, 75, 100].map((v) => <text key={v} x={L - 6} y={y(v)} dy="0.35em" textAnchor="end" className="fg-axis">{v}</text>)}
+          {ticks.map((i) => <text key={i} x={x(pts[i][0])} y={H - 4} textAnchor={i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle"} className="fg-axis">{fmtDate(pts[i][0])}</text>)}
+          <path d={path} className="fg-line" />
+          {h && <line x1={x(h[0])} x2={x(h[0])} y1={T} y2={T + ph} className="fg-cross" />}
+          {(h ? [h] : [last]).map(([d, v]) => <circle key={d} cx={x(d)} cy={y(v)} r={4} className={`fg-dot ${fgTone(v)}`} />)}
+          <rect x={L} y={T} width={pw} height={ph} fill="transparent" onPointerMove={onMove} onPointerLeave={() => setHover(null)} />
+        </svg>
+      )}
+    </div>
+  );
+}
+
 function FearGreedView({ fg }: { fg: FearGreed }) {
   return (
     <>
@@ -68,9 +134,9 @@ function FearGreedView({ fg }: { fg: FearGreed }) {
         <div>
           <div className={`fg-score num ${fgTone(fg.score)}`}>{fg.score}</div>
           <div className="fg-label">{fg.label}</div>
-          {fg.history.length > 2 && <Line values={fg.history.map((h) => h[1])} tone="series" />}
         </div>
       </div>
+      <FgTrend history={fg.history} />
       <ul className="bars">
         {fg.parts.map((p) => (
           <li key={p.key} title={p.note}>
