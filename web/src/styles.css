@@ -472,3 +472,16 @@ a:hover { text-decoration-color: var(--ember); }
 .msub .arrow.good { color: var(--up); } .msub .arrow.bad { color: var(--down); }
 .mini .line.series.good { stroke: var(--up); opacity: .75; }
 .mini .line.series.bad { stroke: var(--down); opacity: .75; }
+
+/* Fear & greed trend: fixed 0-100 scale, shaded zones */
+.fg-trend { margin: 4px 0 14px; }
+.fg-trend-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 24px; }
+.fg-trend-head .hint { margin: 0; }
+.fg-trend svg { display: block; overflow: visible; }
+.fg-zone { fill: currentColor; opacity: .11; }
+.fg-zone-name { fill: currentColor; font-size: 11px; opacity: .85; }
+.fg-grid { stroke: var(--hairline); stroke-width: 1; } .fg-grid.mid50 { stroke: var(--edge); stroke-dasharray: 3 3; }
+.fg-axis { fill: var(--ink-muted); font: 11px var(--font-mono); }
+.fg-line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.fg-cross { stroke: var(--ink-faint); stroke-width: 1; stroke-dasharray: 2 2; }
+.fg-dot { fill: currentColor; stroke: var(--void); stroke-width: 2; }
