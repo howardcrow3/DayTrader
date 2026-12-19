@@ -21,7 +21,8 @@ cp .env.example .env        # optional keys
 python -m dashboard         # http://127.0.0.1:8050
 ```
 
-Everything works without keys: Yahoo (quotes), FRED (economy), RSS (news).
+Most of it works without keys: Yahoo (quotes) and RSS (news). FRED (economy) needs a
+free `FRED_API_KEY` since FRED stopped serving its keyless CSV to scripts (Dec 2026).
 Edit `config.toml` for symbols, feeds, live channels and refresh rates.
 
 The built page is committed in `dashboard/static`, so Node is only needed to

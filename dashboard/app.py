@@ -7,6 +7,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import time
 from pathlib import Path
 
@@ -29,6 +30,26 @@ WELCOME = Path(__file__).parent / "welcome.html"
 def render_welcome(proxy_prefix: str = "/oauth2", redirect: str = "/") -> str:
     return WELCOME.read_text().replace("{{.ProxyPrefix}}", proxy_prefix).replace("{{.Redirect}}", redirect)
 log = logging.getLogger("dashboard")
+
+# httpx logs every request URL at INFO; several APIs take the key as a query parameter.
+SECRET_PARAMS = re.compile(r"([?&](?:api_key|apikey|token)=)[^&\s\"']+", re.IGNORECASE)
+
+
+class RedactSecrets(logging.Filter):
+    """Replace key-bearing query parameters in a log line with ***, keeping the rest (status codes)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        clean = SECRET_PARAMS.sub(r"\1***", msg)
+        if clean != msg:
+            record.msg, record.args = clean, None
+        return True
+
+
+def install_log_redaction() -> None:
+    for handler in logging.getLogger().handlers:
+        if not any(isinstance(f, RedactSecrets) for f in handler.filters):
+            handler.addFilter(RedactSecrets())
 
 
 def ticker_stats(closes: list[float], live: float | None = None) -> dict | None:
@@ -493,6 +514,7 @@ def main():
     import uvicorn
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    install_log_redaction()
     load_env()
     cfg = load_config()
     port = int(os.environ.get("PORT", cfg["server"].get("port", 8050)))

@@ -54,12 +54,12 @@ key = "none"
 key_env = ""
 limits = "No published limit; be polite (a few calls per minute)"
 format = "CSV"
-aws = "works"
-checked = "2026-12-13"
+aws = "blocked"
+checked = "2026-12-19"
 licence = "display"
 in_dashboard = true
 recommend = ""
-notes = "Feeds the Macro panel and the index strip."
+notes = "Since about 2026-12-18 FRED's CDN answers 403 Access Denied to scripts, home connections included. Only used now when FRED_API_KEY is not set."
 
 [[source]]
 id = "fred_api"
@@ -76,9 +76,9 @@ format = "JSON / XML"
 aws = "untested"
 checked = ""
 licence = "display"
-in_dashboard = false
-recommend = "maybe"
-notes = "Only needed for the release calendar or vintage data; the CSV covers values."
+in_dashboard = true
+recommend = ""
+notes = "The dashboard reads every FRED series here when FRED_API_KEY is set (the keyless CSV is refused since Dec 2026)."
 
 [[source]]
 id = "fed_press"

@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Awaitable, Callable
 
+import httpx
+
 from . import net
 from .db import Store
 from .sources import fred, gauges, tiingo, world, supply
@@ -343,8 +345,8 @@ def build_fear_greed(*, vix: list[float], spx: list[float], hy: list[float], nfc
 # and `key` names the environment variable holding the site's key and how it is sent ("param:<name>"
 # or "bearer"). A keyed site that refuses us is never reported as working.
 PROBE = [
-    ("FRED", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS10&cosd=2026-01-01", "now",
-     {"plain": True, "timeout": 75, "expect": "DGS10"}),
+    ("FRED", fred.API_URL + "?series_id=DGS10&file_type=json&observation_start=2026-01-01", "now",
+     {"plain": True, "timeout": 75, "expect": "observations", "key": (fred.KEY_ENV, "param:api_key")}),
     ("Tiingo", "https://api.tiingo.com/api/test", "now"),
     ("SEC EDGAR", "https://www.sec.gov/files/company_tickers.json", "now", {"sec": True}),
     ("Polymarket data", "https://data-api.polymarket.com/v2/trades?limit=1", "now"),
@@ -398,7 +400,8 @@ async def probe_one(client, name: str, url: str, phase: str, opts: dict | None =
     if secret and how == "bearer":
         headers["Authorization"] = f"Bearer {secret}"
     elif secret and how.startswith("param:"):
-        params = {how.split(":", 1)[1]: secret}
+        # httpx replaces a URL's own query with `params`, so keep the probe URL's arguments too
+        params = {**dict(httpx.URL(url).params), how.split(":", 1)[1]: secret}
     try:
         # headers and the first bytes are enough; never hold a big body
         async with client.stream("GET", url, headers=headers or None, params=params, timeout=opts.get("timeout", 20)) as r:

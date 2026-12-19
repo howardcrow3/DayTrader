@@ -305,6 +305,11 @@ def handler(request: httpx.Request) -> httpx.Response:
     host, path, q = request.url.host, request.url.path, request.url.params
     if host in BLOCKED:
         return httpx.Response(403, html="<html>Access denied</html>")
+    if host == "api.stlouisfed.org":
+        if not q.get("api_key"):
+            return httpx.Response(400, json={"error_code": 400, "error_message": "Bad Request.  Variable api_key is not set."})
+        rows = [line.split(",") for line in fred_csv(q.get("series_id"), q.get("observation_start")).splitlines()[1:]]
+        return httpx.Response(200, json={"observations": [{"date": d, "value": v} for d, v in rows]})
     if host == "fred.stlouisfed.org":
         return httpx.Response(200, text=fred_csv(q.get("id"), q.get("cosd")))
     if host == "api.fiscaldata.treasury.gov":
