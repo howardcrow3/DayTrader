@@ -372,7 +372,18 @@ class Refresher:
         min_value = icfg.get("min_value", 250_000)
         checked, errors = 0, 0
         async with net.client() as c:
-            entries = await sec.fetch_new_filings(c, self.sec_pacer, ua, seen, icfg.get("feed_pages", 5))
+            try:
+                entries = await sec.fetch_new_filings(c, self.sec_pacer, ua, seen, icfg.get("feed_pages", 5))
+            except Exception as ex:  # noqa: BLE001
+                # EDGAR's latest-filings feed refuses or times out now and then. Keep the buys we
+                # have, and only call the panel failing once it has gone a few runs without the feed.
+                feed_errors = self.store.get("form4_feed_errors", 0) + 1
+                self.store.put("form4_feed_errors", feed_errors)
+                log.info("form 4 feed (%d in a row): %s", feed_errors, ex)
+                if feed_errors >= icfg.get("feed_errors_before_failing", 3):
+                    self._fail("insiders", f"SEC Form 4 feed: {type(ex).__name__}: {ex}")
+                return
+            self.store.put("form4_feed_errors", 0)
             for e in entries[: icfg.get("max_filings_per_run", 300)]:
                 try:
                     buy = await sec.fetch_buy(c, self.sec_pacer, ua, e, min_value)
@@ -544,16 +555,29 @@ class Refresher:
         return res
 
     # scheduler ---------------------------------------------------------------
+    # The status key each job reports under. A crash is filed under the same key, so the job's
+    # next good run clears it. (Filed under the function name, "refresh_form4 failing" stayed in
+    # the header until a restart, because good runs only ever wrote "insiders".)
+    JOB_STATUS = {"refresh_news": "news", "refresh_form4": "insiders", "refresh_congress": "congress",
+                  "refresh_whales": "whales", "refresh_quotes": "quotes", "refresh_macro": "macro",
+                  "refresh_calendar": "calendar"}
+
+    async def run_job(self, fn) -> None:
+        name = fn.__name__
+        try:
+            await fn()
+        except Exception as e:  # noqa: BLE001
+            self._fail(self.JOB_STATUS.get(name, name), e)
+        else:
+            self.status.pop(name, None)  # an old crash recorded under the function name
+
     async def run_forever(self) -> None:
         r = self.cfg["refresh"]
 
         async def loop(fn, interval_fn, first_delay: float = 0):
             await asyncio.sleep(first_delay)
             while True:
-                try:
-                    await fn()
-                except Exception as e:  # noqa: BLE001
-                    self._fail(fn.__name__, e)
+                await self.run_job(fn)
                 await asyncio.sleep(interval_fn())
 
         def quote_interval():
