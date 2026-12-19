@@ -213,11 +213,25 @@ def sic_sector(sic: str | int | None) -> str | None:
 
 
 # --- network ---------------------------------------------------------------------------
-async def get(client: httpx.AsyncClient, pacer: Pacer, url: str, ua: str) -> httpx.Response:
-    await pacer.wait()
-    r = await client.get(url, headers=headers(ua))
-    r.raise_for_status()
-    return r
+RETRY_STATUS = {429, 500, 502, 503, 504}
+
+
+async def get(client: httpx.AsyncClient, pacer: Pacer, url: str, ua: str, retries: int = 1,
+              backoff: float = 3.0) -> httpx.Response:
+    """GET from the SEC; a timeout, dropped connection, 429 or 5xx is tried once more after a pause."""
+    for attempt in range(retries + 1):
+        await pacer.wait()
+        try:
+            r = await client.get(url, headers=headers(ua))
+        except httpx.TransportError:
+            if attempt == retries:
+                raise
+        else:
+            if r.status_code not in RETRY_STATUS or attempt == retries:
+                r.raise_for_status()
+                return r
+        await asyncio.sleep(backoff * (attempt + 1))
+    raise RuntimeError("unreachable")
 
 
 async def fetch_new_filings(client, pacer, ua: str, seen: set[str], pages: int = 5) -> list[dict]:
