@@ -1,13 +1,28 @@
-"""Economic series from FRED's public CSV download (no API key needed)."""
+"""Economic series from FRED.
+
+With FRED_API_KEY set (free at https://fredaccount.stlouisfed.org/apikey), series come from the
+official API. Without it we fall back to the keyless fredgraph.csv download, which FRED's CDN has
+refused with "403 Access Denied" to scripts since about 2026-12-18, home connections included.
+"""
 from __future__ import annotations
 
+import asyncio
 import csv
 import datetime as dt
 import io
+import os
+import time
 
 import httpx
 
 CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+API_URL = "https://api.stlouisfed.org/fred/series/observations"
+KEY_ENV = "FRED_API_KEY"
+API_MIN_GAP = 0.6  # seconds between API calls: FRED allows 120 requests a minute per key
+CSV_403_HINT = (f"FRED refused the keyless CSV download (403); set {KEY_ENV} "
+                "(free at fredaccount.stlouisfed.org/apikey)")
+
+_next_slot = 0.0  # monotonic time the next API call may start
 
 
 def parse_csv(text: str) -> list[tuple[str, float]]:
@@ -60,10 +75,56 @@ def summarize(item: dict, obs: list[tuple[str, float]]) -> dict:
     }
 
 
+def parse_api(payload: dict) -> list[tuple[str, float]]:
+    """Parse the API's observations JSON into [(YYYY-MM-DD, value)], skipping missing ('.') values."""
+    out = []
+    for row in payload.get("observations") or []:
+        try:
+            out.append((row["date"], float(row["value"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+async def _pace() -> None:
+    """Space API calls out so a full refresh stays under FRED's per-minute limit."""
+    global _next_slot
+    now = time.monotonic()
+    slot = max(now, _next_slot)
+    _next_slot = slot + API_MIN_GAP  # reserved before awaiting, so concurrent callers queue up
+    if slot > now:
+        await asyncio.sleep(slot - now)
+
+
+async def _fetch_api(client: httpx.AsyncClient, series_id: str, start: str, key: str) -> list[tuple[str, float]]:
+    params = {"series_id": series_id, "api_key": key, "file_type": "json", "observation_start": start}
+    for attempt in range(3):
+        await _pace()
+        resp = await client.get(API_URL, params=params,
+                                headers={"User-Agent": f"python-httpx/{httpx.__version__}"})
+        if resp.status_code == 429 and attempt < 2:
+            await asyncio.sleep(5 * (attempt + 1))
+            continue
+        if resp.status_code >= 400:
+            # Never let the URL (it carries the key) reach logs or the health page.
+            try:
+                msg = resp.json().get("error_message", "")
+            except ValueError:
+                msg = ""
+            raise RuntimeError(f"FRED API {resp.status_code} for {series_id}: {msg}".rstrip(": "))
+        return parse_api(resp.json())
+    raise RuntimeError(f"FRED API kept answering 429 for {series_id}")
+
+
 async def fetch_series(client: httpx.AsyncClient, series_id: str, start: str) -> list[tuple[str, float]]:
+    key = os.environ.get(KEY_ENV)
+    if key:
+        return await _fetch_api(client, series_id, start, key)
     # FRED's CDN stalls browser-like user agents coming from cloud servers; a plain client UA is served.
     resp = await client.get(CSV_URL, params={"id": series_id, "cosd": start},
                             headers={"User-Agent": f"python-httpx/{httpx.__version__}"})
+    if resp.status_code == 403:
+        raise RuntimeError(CSV_403_HINT)
     resp.raise_for_status()
     return parse_csv(resp.text)
 
