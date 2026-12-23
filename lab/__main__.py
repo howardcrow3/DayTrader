@@ -2,6 +2,7 @@
 
   backfill         download daily bars since history_start (resumes)
   update           last 10 days of bars + new SEC insider quarters
+  refresh-history  re-read all prices of stocks whose adjusted history changed (splits)
   insiders         SEC Form 4 purchase history since history_start
   fill-delisted    Tiingo (then DoltHub) bars for delisted symbols Alpaca lacks
   trim-fill        cut stored fills a few days after each delisting
@@ -11,7 +12,7 @@
   run-one NAME     test and record one strategy file, if not yet in the ledger
   diagnose CARD    what drove a recorded result, and are its prices right? (never changes the ledger)
   report           print and store the ledger summary
-  nightly          backfill if missing, update, fill-delisted, run, report, breadth
+  nightly          backfill if missing, update, refresh-history, fill-delisted, run, report, breadth
   breadth          market breadth from the stored bars, for the dashboard
   status           what is stored: bars per year, insider quarters, ledger
   drop-data-errors remove ledger entries recorded only because price data was missing
@@ -68,6 +69,9 @@ def main(argv: list[str] | None = None) -> int:
     elif cmd == "update":
         print("bars:", data.update_recent(store, alpaca()))
         print("insider quarters:", data.update_insider_events(store, s.sec_user_agent, int(s.history_start[:4])))
+    elif cmd == "refresh-history":
+        done = data.refresh_history(store, alpaca(), s.history_start)
+        print(f"histories refreshed: {len(done)}", " ".join(done[:50]))
     elif cmd == "insiders":
         print("insider quarters:", data.update_insider_events(store, s.sec_user_agent, int(s.history_start[:4])))
     elif cmd == "fill-delisted":
@@ -141,6 +145,7 @@ def main(argv: list[str] | None = None) -> int:
                     raise SystemExit(code)
         step("backfill", True)       # no-op once history is stored
         step("update", True)
+        step("refresh-history", False)  # works from the stored files, so a failure is made up the next night
         step("fill-delisted", False)  # a Tiingo or DoltHub outage must not stop the backtests
         step("run", True)
         step("report", False)
