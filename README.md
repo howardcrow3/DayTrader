@@ -90,7 +90,7 @@ Crypto (coins, stablecoin pegs, spot Bitcoin funds) and Positioning (CFTC future
 positioning and the AAII survey).
 
 Each dataset is a job in `dashboard/intel.py` with its own cadence. Jobs run one at a
-time, record when they last worked, and retry failures every 15 minutes. The **Data
+time and record when they last worked. The **Data
 health** button in the header shows every job as fresh, stale, failing or waiting for a
 key, with a "Run now" button, plus the server's memory, swap and disk, and a once-a-day
 check of which data hosts answer from this machine (including hosts planned for later).
