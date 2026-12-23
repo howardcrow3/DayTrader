@@ -2,6 +2,7 @@
 
   backfill         download daily bars since history_start (resumes)
   update           last 10 days of bars + new SEC insider quarters
+  refresh-history  re-read all prices of stocks whose adjusted history changed (splits)
   insiders         SEC Form 4 purchase history since history_start
   fill-delisted    Tiingo (then DoltHub) bars for delisted symbols Alpaca lacks
   trim-fill        cut stored fills a few days after each delisting
@@ -9,8 +10,9 @@
   test FILE        evaluate one strategy file, record nothing
   run              test every strategy file not yet in the ledger, record it (one process each)
   run-one NAME     test and record one strategy file, if not yet in the ledger
+  diagnose CARD    what drove a recorded result, and are its prices right? (never changes the ledger)
   report           print and store the ledger summary
-  nightly          backfill if missing, update, fill-delisted, run, report, breadth
+  nightly          backfill if missing, update, refresh-history, fill-delisted, run, report, breadth
   breadth          market breadth from the stored bars, for the dashboard
   status           what is stored: bars per year, insider quarters, ledger
   drop-data-errors remove ledger entries recorded only because price data was missing
@@ -25,7 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import breadth, data, ledger, runner, settings as settings_mod
+from . import breadth, data, diagnose, ledger, runner, settings as settings_mod
 from .store import from_settings
 
 
@@ -67,6 +69,9 @@ def main(argv: list[str] | None = None) -> int:
     elif cmd == "update":
         print("bars:", data.update_recent(store, alpaca()))
         print("insider quarters:", data.update_insider_events(store, s.sec_user_agent, int(s.history_start[:4])))
+    elif cmd == "refresh-history":
+        done = data.refresh_history(store, alpaca(), s.history_start)
+        print(f"histories refreshed: {len(done)}", " ".join(done[:50]))
     elif cmd == "insiders":
         print("insider quarters:", data.update_insider_events(store, s.sec_user_agent, int(s.history_start[:4])))
     elif cmd == "fill-delisted":
@@ -96,6 +101,13 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("run-one needs a strategy file name")
         for e in runner.run_new(store, s, only=Path(args.path).name):
             print(e["file"], e["verdict"], [f["gate"] for f in e.get("failed", [])])
+    elif cmd == "diagnose":
+        if not args.path:
+            ap.error("diagnose needs a card id, e.g. H-0001")
+        from lake import settings as lake_settings
+        out = diagnose.diagnose(store, lake_settings.store(lake_settings.load()), s, args.path)
+        store.put_json(f"diagnostics/{out['card']}.json", out)
+        print(diagnose.text(out))
     elif cmd == "report":
         print(runner.write_summary(store, s.data_dir))
     elif cmd == "breadth":
@@ -133,6 +145,7 @@ def main(argv: list[str] | None = None) -> int:
                     raise SystemExit(code)
         step("backfill", True)       # no-op once history is stored
         step("update", True)
+        step("refresh-history", False)  # works from the stored files, so a failure is made up the next night
         step("fill-delisted", False)  # a Tiingo or DoltHub outage must not stop the backtests
         step("run", True)
         step("report", False)

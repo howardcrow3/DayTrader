@@ -40,6 +40,14 @@ Claude Code is denied edits to `gates.toml`, `gates.py`, `stats.py` and
 | Insider open-market buys since 2016 | SEC Form 3/4/5 quarterly data sets | `events/insider_buys/<y>q<q>.parquet` |
 | Ledger and summary | the backtester | `ledger/ledger.json`, `ledger/summary.md` |
 
+Two guards on prices:
+
+- **Splits:** when a stock's adjusted prices are restated (a split, or a dividend above 2%), its
+  whole history is downloaded again that night, so old and new prices are on the same scale.
+- **Impossible jumps:** a close 10 or more times the previous day's is taken as a wrong price. That
+  stock's prices are left out from the false fall before it (if any) to 20 trading days after it, so
+  nothing is held or earned there. This also leaves out a real gain that large.
+
 Everything is written to `data/lab/` and mirrored to `s3://$LAB_S3_BUCKET/lab/`.
 `python -m lab check-delisted` shows whether SIVB, BBBY, FRC, SBNY and TWTR
 have bars, and from which source.
@@ -47,9 +55,10 @@ have bars, and from which source.
 ## Commands
 
 ```
-python -m lab backfill | update | insiders | fill-delisted | check-delisted
+python -m lab backfill | update | refresh-history | insiders | fill-delisted | check-delisted
 python -m lab test lab/strategies/H-0001_insider_buys.py   # evaluate, record nothing
 python -m lab run        # test new files, record them
+python -m lab diagnose H-0001  # what drove a recorded result; checks its prices, records nothing
 python -m lab report     # ledger summary
 python -m lab nightly    # all of the above, as the server runs it
 python -m lab.selfcheck FILE   # well-formed and causal, on synthetic data
