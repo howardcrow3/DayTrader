@@ -11,7 +11,7 @@ from collections import Counter
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import monitors, newsintel, net
+from . import heal, monitors, newsintel, net
 from .db import Store
 from . import insiders, intel, stories
 from .sources import alpaca, calendar, tiingo, congress, fred, live, news, polymarket, sec, trending, yahoo
@@ -49,6 +49,7 @@ class Refresher:
         self.store = store
         self.status: dict[str, dict] = {}
         self._quotes_ran = False
+        self._partial = 0
         self._live_cache: dict[str, tuple[float, dict]] = {}
         self.sec_pacer = sec.Pacer(cfg.get("insiders", {}).get("sec_requests_per_second", 5))
         scfg = cfg.get("stories", {})
@@ -562,10 +563,38 @@ class Refresher:
                   "refresh_whales": "whales", "refresh_quotes": "quotes", "refresh_macro": "macro",
                   "refresh_calendar": "calendar"}
 
+    JOB_TIMEOUT = 1800  # a request that never returns must not stop a feed until the next restart
+    PARTIAL_TRIES = 3   # quick retries for a run that got only some of its series
+
+    def next_wait(self, fn, interval: float) -> float:
+        """Seconds until a job's next run: its interval after a good run, sooner after a failed one."""
+        name = fn.__name__
+        st = self.status.get(self.JOB_STATUS.get(name, name)) or {}
+        if name == "refresh_macro" and st.get("ok") and st.get("errors"):
+            # Some series are missing. Try again soon, but not forever: one may have been discontinued.
+            self._partial += 1
+            if self._partial <= self.PARTIAL_TRIES:
+                return heal.wait(self._partial, interval)
+            return interval
+        if name == "refresh_macro" and st.get("ok"):
+            self._partial = 0
+        if st.get("ok") is not False or name == "refresh_quotes":   # quotes already run often, on a counted plan
+            return interval
+        floor = 0
+        if name == "refresh_congress":      # both sources count calls: Equibles 100 a day at about 22 a run
+            floor = 6 * 3600 if os.environ.get("EQUIBLES_API_KEY") else 3600
+        fails = (st.get("fails") or 0) + 1
+        delay = heal.wait(fails, interval, st.get("error"), floor)
+        st.update(fails=fails, failing_since=st.get("failing_since") or time.time(), retry_at=time.time() + delay)
+        self.store.put("status", self.status)
+        return delay
+
     async def run_job(self, fn) -> None:
         name = fn.__name__
         try:
-            await fn()
+            await asyncio.wait_for(fn(), timeout=self.JOB_TIMEOUT)
+        except asyncio.TimeoutError as e:
+            self._fail(self.JOB_STATUS.get(name, name), str(e) or f"still running after {self.JOB_TIMEOUT // 60} minutes, so it was stopped")
         except Exception as e:  # noqa: BLE001
             self._fail(self.JOB_STATUS.get(name, name), e)
         else:
@@ -576,9 +605,18 @@ class Refresher:
 
         async def loop(fn, interval_fn, first_delay: float = 0):
             await asyncio.sleep(first_delay)
+            # Each feed is kept alive on its own: restarting them as a group would leave the old ones running too.
+            await heal.keep_running(fn.__name__, lambda: forever(fn, interval_fn))
+
+        async def forever(fn, interval_fn):
             while True:
-                await self.run_job(fn)
-                await asyncio.sleep(interval_fn())
+                delay = interval_fn()
+                try:
+                    await self.run_job(fn)
+                    delay = self.next_wait(fn, delay)
+                except Exception:  # noqa: BLE001 - e.g. the database was locked; this feed must still run again
+                    log.exception("%s could not be recorded", fn.__name__)
+                await asyncio.sleep(delay)
 
         def quote_interval():
             if os.environ.get("QUOTES_INTERVAL"):  # .env override, seconds

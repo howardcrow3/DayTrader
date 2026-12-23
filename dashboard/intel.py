@@ -23,7 +23,7 @@ from typing import Awaitable, Callable
 
 import httpx
 
-from . import net
+from . import heal, net
 from .db import Store
 from .sources import fred, gauges, tiingo, world, supply
 
@@ -522,10 +522,15 @@ class Intel:
         m["ms"] = round((time.time() - started) * 1000)
         if ok:
             m.update(ok=True, at=time.time(), count=count)
-            m.pop("error", None)
+            for k in ("error", "fails", "failing_since", "retry_at"):
+                m.pop(k, None)
         else:
             error = re.sub(r"(?i)(apikey|api_key|token)=[^&\s'\"]+", r"\1=REDACTED", error or "failed")
-            m.update(ok=False, error=error[:300], error_at=time.time())
+            now, fails = time.time(), (m.get("fails") or 0) + 1
+            # A failure recorded before these counters existed began at the last good run, as far as anyone knows.
+            since = m.get("failing_since") or (m.get("at") if m.get("ok") is False else None) or now
+            m.update(ok=False, error=error[:300], error_at=now, fails=fails, failing_since=since,
+                     retry_at=now + heal.wait(fails, job.every, error))
             log.warning("intel %s failed: %s", job.name, error)
         self.store.put("intel_meta", self.meta)
 
@@ -548,16 +553,24 @@ class Intel:
         m = self.meta.get(job.name, {})
         if job.name == "probe" and m.get("ok") and (self.data("probe") or {}).get("list") != PROBE_SIGNATURE:
             return True  # the list of hosts changed with an update: yesterday's answers describe the old list
+        if m.get("ok") is False and m.get("retry_at") is not None:
+            return now >= m["retry_at"]
         last = max(m.get("at") or 0, m.get("error_at") or 0, m.get("checked") or 0)
         wait = job.every if m.get("ok") else min(job.every, 900)  # retry failures sooner, at most every 15 minutes
         return now - last >= wait
 
     async def run_forever(self) -> None:
+        for m in self.meta.values():
+            if m.get("ok") is False:
+                m["retry_at"] = 0  # a restart usually carries the fix, so do not sit out the rest of the wait
         await asyncio.sleep(20)  # let the main quote and news jobs start first
         while True:
             for job in self.jobs:
                 if self.due(job, time.time()):
-                    await self.run(job)
+                    try:
+                        await self.run(job)
+                    except Exception:  # noqa: BLE001 - e.g. the database was locked; the other jobs still run
+                        log.exception("intel %s could not be recorded", job.name)
                     await asyncio.sleep(2)  # one at a time, with a breath between: the server is small
             await asyncio.sleep(30)
 
@@ -582,7 +595,8 @@ class Intel:
                 state = "fresh"
             rows.append({"name": job.name, "label": job.label, "state": state, "age": age, "every": job.every,
                          "max_age": job.max_age, "error": m.get("error"), "needs": job.needs if state == "needs_key" else None,
-                         "ms": m.get("ms"), "count": m.get("count")})
+                         "ms": m.get("ms"), "count": m.get("count"), "fails": m.get("fails") or 0,
+                         "failing_since": m.get("failing_since"), "retry_at": m.get("retry_at")})
         return {"now": now, "jobs": rows, "probe": self.data("probe", {}), "system": system_stats(db_path)}
 
     # shared fetch helpers ----------------------------------------------------

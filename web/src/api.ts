@@ -45,7 +45,7 @@ export interface Macro {
 
 export interface CalEvent { source: string; kind: string; title: string; date: string; time?: string | null; detail?: string; link?: string }
 
-export interface JobStatus { ok: boolean; at?: number; error?: string; error_at?: number; errors?: Record<string, string> }
+export interface JobStatus { ok: boolean; at?: number; error?: string; error_at?: number; errors?: Record<string, string>; fails?: number; retry_at?: number }
 
 export interface Reason { text: string; points: number }
 export interface InsiderItem {
@@ -128,7 +128,7 @@ export interface IntelData {
   energy: Energy | null; shipping: Shipping | null;
   ages: Record<string, number | null>; states: Record<string, JobState>;
 }
-export interface HealthJob { name: string; label: string; state: JobState; age: number | null; every: number; max_age: number; error: string | null; needs: string | null; ms: number | null; count: number | null }
+export interface HealthJob { name: string; label: string; state: JobState; age: number | null; every: number; max_age: number; error: string | null; needs: string | null; ms: number | null; count: number | null; fails?: number; retry_at?: number | null }
 export interface ProbeRow { name: string; host: string; phase: string; status: number | null; ok: boolean; ms: number; error?: string; needs?: string }
 export interface WorldEvent { id: string; layer: string; title: string; lat: number; lon: number; time: number; severity: 1 | 2 | 3; url: string | null; detail: string; source: string }
 export interface CountryNews { id: string; name: string; lat: number; lon: number; count: number; usual: number; ratio: number | null; headlines: { title: string; link: string | null; source: string | null; published: number }[] }
