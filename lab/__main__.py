@@ -9,6 +9,7 @@
   test FILE        evaluate one strategy file, record nothing
   run              test every strategy file not yet in the ledger, record it (one process each)
   run-one NAME     test and record one strategy file, if not yet in the ledger
+  diagnose CARD    what drove a recorded result, and are its prices right? (never changes the ledger)
   report           print and store the ledger summary
   nightly          backfill if missing, update, fill-delisted, run, report, breadth
   breadth          market breadth from the stored bars, for the dashboard
@@ -25,7 +26,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import breadth, data, ledger, runner, settings as settings_mod
+from . import breadth, data, diagnose, ledger, runner, settings as settings_mod
 from .store import from_settings
 
 
@@ -96,6 +97,13 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("run-one needs a strategy file name")
         for e in runner.run_new(store, s, only=Path(args.path).name):
             print(e["file"], e["verdict"], [f["gate"] for f in e.get("failed", [])])
+    elif cmd == "diagnose":
+        if not args.path:
+            ap.error("diagnose needs a card id, e.g. H-0001")
+        from lake import settings as lake_settings
+        out = diagnose.diagnose(store, lake_settings.store(lake_settings.load()), s, args.path)
+        store.put_json(f"diagnostics/{out['card']}.json", out)
+        print(diagnose.text(out))
     elif cmd == "report":
         print(runner.write_summary(store, s.data_dir))
     elif cmd == "breadth":

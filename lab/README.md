@@ -50,6 +50,7 @@ have bars, and from which source.
 python -m lab backfill | update | insiders | fill-delisted | check-delisted
 python -m lab test lab/strategies/H-0001_insider_buys.py   # evaluate, record nothing
 python -m lab run        # test new files, record them
+python -m lab diagnose H-0001  # what drove a recorded result; checks its prices, records nothing
 python -m lab report     # ledger summary
 python -m lab nightly    # all of the above, as the server runs it
 python -m lab.selfcheck FILE   # well-formed and causal, on synthetic data
