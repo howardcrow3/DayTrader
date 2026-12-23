@@ -15,7 +15,7 @@ from fastapi import Request, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import brief, brief_ai, geo, monitors, net, public_api, risk, signals, watchdog
+from . import brief, brief_ai, geo, heal, monitors, net, public_api, risk, signals, watchdog
 from .config import database_path, load_config, load_env
 from .db import Store
 from .intel import Intel, extra_symbols
@@ -84,9 +84,9 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        tasks = [asyncio.create_task(refresher.run_forever()), asyncio.create_task(intel.run_forever()),
-                 asyncio.create_task(watch_monitors()), asyncio.create_task(write_brief()),
-                 asyncio.create_task(watch_system())] if background else []
+        loops = {"feeds": refresher.run_forever, "gauges": intel.run_forever, "monitors": watch_monitors,
+                 "brief": write_brief, "watchdog": watch_system}
+        tasks = [asyncio.create_task(heal.keep_running(n, fn)) for n, fn in loops.items()] if background else []
         yield
         for task in tasks:
             task.cancel()
@@ -418,7 +418,8 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         while True:
             try:
                 outbox: list[str] = []
-                watchdog.run(store, cfg, intel.data, store.get("status", {}), send=outbox.append)
+                watchdog.run(store, cfg, intel.data, store.get("status", {}), send=outbox.append,
+                             feeds=intel.health()["jobs"])
                 for text in outbox:         # mail and webhooks block, so they go on a thread
                     try:
                         await asyncio.to_thread(watchdog.deliver, text)

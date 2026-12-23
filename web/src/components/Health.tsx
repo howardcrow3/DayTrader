@@ -10,6 +10,13 @@ const PHASE: Record<string, string> = { now: "In use today", markets: "Market pa
 const gb = (v?: number) => (v == null ? "–" : `${(v / 1024 ** 3).toFixed(2)} GB`);
 const every = (s: number) => (s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`);
 
+/** What the server is doing about a failed feed: how often it has tried and when it tries next. */
+const retry = (f: { fails?: number; retry_at?: number | null }, now: number) => {
+  if (!f.retry_at) return "";
+  const m = Math.ceil((f.retry_at - now) / 60);
+  return `Tried ${f.fails === 1 ? "once" : `${f.fails ?? 0} times`}. Next try ${m <= 1 ? "within a minute" : `in ${m} min`}.`;
+};
+
 /** Every data source's freshness, which hosts answer from the server, and the server's memory and disk. */
 export function Health({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
@@ -58,7 +65,7 @@ export function Health({ onClose }: { onClose: () => void }) {
             <table className="sources">
               <tbody>{data.jobs.map((j) => (
                 <tr key={j.name}>
-                  <td><strong>{j.label}</strong>{j.error && j.state !== "fresh" && <div className="small muted clamp">{j.error}</div>}{j.needs && <div className="small muted">Set {j.needs} in the server's .env file</div>}</td>
+                  <td><strong>{j.label}</strong>{j.error && j.state !== "fresh" && <div className="small muted clamp">{j.error}</div>}{j.state !== "fresh" && j.retry_at ? <div className="small muted">{retry(j, data.now)}</div> : null}{j.needs && <div className="small muted">Set {j.needs} in the server's .env file</div>}</td>
                   <td className={`nowrap ${STATE[j.state][1]}`}>{STATE[j.state][0]}</td>
                   <td className="nowrap small muted">{j.age != null ? ago(data.now - j.age, data.now) : "never"} · every {every(j.every)}</td>
                   <td className="r"><button className="ghost" onClick={() => rerun(j.name)}>Run now</button></td>
@@ -68,7 +75,7 @@ export function Health({ onClose }: { onClose: () => void }) {
             <h3>Core feeds</h3>
             <table className="sources">
               <tbody>{Object.entries(data.core).map(([name, s]) => (
-                <tr key={name}><td><strong>{name}</strong>{!s.ok && s.error && <div className="small muted clamp">{s.error}</div>}</td>
+                <tr key={name}><td><strong>{name}</strong>{!s.ok && s.error && <div className="small muted clamp">{s.error}</div>}{!s.ok && s.retry_at ? <div className="small muted">{retry(s, data.now)}</div> : null}</td>
                   <td className={`nowrap ${s.ok ? "up" : "down"}`}>{s.ok ? "Working" : "Failing"}</td>
                   <td className="nowrap small muted">{s.at ? ago(s.at, data.now) : "never"}</td><td /></tr>))}</tbody>
             </table>
