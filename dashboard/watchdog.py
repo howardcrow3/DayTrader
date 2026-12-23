@@ -27,18 +27,20 @@ import httpx
 
 log = logging.getLogger("dashboard.watchdog")
 
+HOUR = 3600
 AFTER = 15 * 60          # a problem must last this long before anyone is told
+FEED_AFTER = 2 * HOUR    # a gauge keeps its last numbers while it retries, so it gets this long to recover by itself
 REMIND = 12 * 3600       # and is repeated this often while it lasts
 MAX_ALERTS = 200
-HOUR = 3600
 
 
 def _row(cid: str, label: str, ok: bool, detail: str) -> dict:
     return {"id": cid, "label": label, "ok": bool(ok), "detail": detail}
 
 
-def check(store, cfg: dict, intel_data, statuses: dict, now: float | None = None) -> list[dict]:
-    """Every check once. `intel_data(name)` returns what an intel job stored; `statuses` is the core job status map."""
+def check(store, cfg: dict, intel_data, statuses: dict, now: float | None = None, feeds: list[dict] | None = None) -> list[dict]:
+    """Every check once. `intel_data(name)` returns what an intel job stored; `statuses` is the core job status map;
+    `feeds` is the job list of Intel.health(). Rows marked `quiet` are working feeds, which Data health lists elsewhere."""
     now = now or time.time()
     rows: list[dict] = []
 
@@ -83,6 +85,16 @@ def check(store, cfg: dict, intel_data, statuses: dict, now: float | None = None
     for name, s in (statuses or {}).items():
         if s and s.get("ok") is False:
             rows.append(_row(f"job:{name}", f"{name} refresh", False, (s.get("error") or "failed")[:200]))
+        elif s and s.get("ok"):
+            rows.append({**_row(f"job:{name}", f"{name} refresh", True, "refreshing again"), "quiet": True})
+    # The gauges behind Market mood, Economy and the map. Seen live: AAII failed for five days and FRED for hours, and nobody was told.
+    for f in feeds or []:
+        cid, down = f"feed:{f['name']}", now - (f.get("failing_since") or now)
+        if f["state"] == "stale" or (f["state"] == "failing" and down >= FEED_AFTER):
+            tries = f", {f['fails']} tries in a row failed" if f.get("fails") else ""
+            rows.append(_row(cid, f["label"], False, f"{(f.get('error') or 'no new data')[:200]}{tries}"))
+        elif f["state"] == "fresh":
+            rows.append({**_row(cid, f["label"], True, "refreshing again"), "quiet": True})
     return rows
 
 
@@ -90,10 +102,11 @@ def current(store) -> dict:
     return store.get("watchdog", {"at": None, "checks": [], "problems": []})
 
 
-def run(store, cfg: dict, intel_data, statuses: dict, now: float | None = None, after: float = AFTER, send=None) -> list[dict]:
+def run(store, cfg: dict, intel_data, statuses: dict, now: float | None = None, after: float = AFTER, send=None,
+        feeds: list[dict] | None = None) -> list[dict]:
     """One pass. Returns the problems that were announced by this pass (newly old enough, or due a reminder)."""
     now = now or time.time()
-    rows = check(store, cfg, intel_data, statuses, now)
+    rows = check(store, cfg, intel_data, statuses, now, feeds)
     state: dict = store.get("watchdog_state", {})
     announced, recovered, problems = [], [], []
     for r in rows:
@@ -109,10 +122,11 @@ def run(store, cfg: dict, intel_data, statuses: dict, now: float | None = None, 
         if row["alerting"] and (st["told"] is None or now - st["told"] >= REMIND):
             st["told"] = now
             announced.append(row)
-    for cid in [c for c in state if c not in {r["id"] for r in rows}]:
+    for cid in [c for c in state if c not in {r["id"] for r in rows} and not c.startswith(("job:", "feed:"))]:
         state.pop(cid)           # a check that no longer exists cannot stay broken
+    # A feed that is missing here has not finished a run since a restart: it has not recovered, so its clock is kept.
     store.put("watchdog_state", state)
-    store.put("watchdog", {"at": now, "checks": rows, "problems": problems})
+    store.put("watchdog", {"at": now, "checks": [r for r in rows if not r.get("quiet")], "problems": problems})
     if announced or recovered:
         _to_alerts_panel(store, announced, recovered, now)
         text = message(announced, recovered, now)

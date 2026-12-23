@@ -1,5 +1,6 @@
 """Signals: each rule fires on the unusual and stays quiet on the ordinary."""
 import datetime as dt
+import time
 
 from fastapi.testclient import TestClient
 
@@ -98,6 +99,7 @@ def test_build_ranks_everything_survives_a_bad_rule_and_serves_it(tmp_path):
     out = signals.build(store, data.get, NOW)
     assert [s["id"] for s in out] == ["gauge:fear_greed", "converge:NVDA"] and out[0]["score"] >= out[1]["score"]
     assert signals.build(Store(tmp_path / "empty.db"), {}.get, NOW) == []
+    store.put("stories", [{**story("NVDA"), "last": time.time() - 2 * H}])       # the page uses the real clock, so the story must be recent
     api = TestClient(create_app(load_config(), store, background=False))
     body = api.get("/api/signals").json()
     assert [s["id"] for s in body["signals"]] == ["converge:NVDA"] and body["at"] > 0  # no intel data in this app
