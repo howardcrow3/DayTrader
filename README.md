@@ -87,7 +87,7 @@ inputs, and a seven-check regime radar), Rates & stress (Treasury yield curve, s
 gauges, central bank rates), Events (Polymarket's busiest questions, SEC 8-K filings by
 item, earnings calendar), Commodities & currencies (with a running US debt estimate),
 Crypto (coins, stablecoin pegs, spot Bitcoin funds) and Positioning (CFTC futures
-positioning and the AAII survey).
+positioning).
 
 Each dataset is a job in `dashboard/intel.py` with its own cadence. Jobs run one at a
 time, record when they last worked, and retry failures every 15 minutes. The **Data
@@ -96,7 +96,7 @@ key, with a "Run now" button, plus the server's memory, swap and disk, and a onc
 check of which data hosts answer from this machine (including hosts planned for later).
 
 Sources, all free: FRED, US Treasury fiscal data, ECB reference rates, CFTC public
-reporting, AAII, CoinGecko, mempool.space, alternative.me, Polymarket, Kalshi, SEC EDGAR
+reporting, CoinGecko, mempool.space, alternative.me, Polymarket, Kalshi, SEC EDGAR
 (`SEC_USER_AGENT`), Finnhub (`FINNHUB_API_KEY`, earnings only) and Tiingo for the funds
 behind gold, silver, copper and the Bitcoin funds (about a dozen extra symbols against
 the monthly Tiingo allowance). Override the lists under `[intel]` in `config.toml`:

@@ -139,17 +139,6 @@ def cot_json(codes: list[str]) -> list:
     return rows
 
 
-def aaii_html() -> str:
-    rows = []
-    for w in range(30):
-        d = TODAY - dt.timedelta(days=(TODAY.weekday() - 2) % 7 + 7 * w)
-        bull = 38 + 9 * math.sin(w / 3)
-        bear = 30 - 7 * math.sin(w / 3) + 2 * math.cos(w)
-        rows.append(f"<tr><td>{d:%b} {d.day}</td><td>{bull:.1f}%</td><td>{100 - bull - bear:.1f}%</td><td>{bear:.1f}%</td></tr>")
-    return ("<html><body><table><tr><th>Reported Date</th><th>Bullish</th><th>Neutral</th><th>Bearish</th></tr>"
-            + "".join(rows) + "</table></body></html>")
-
-
 EVENTS = [("Fed decision in January", "fed-decision-in-january", ["Economy", "Fed"], "No change", 0.87, 0.02, 4.1e6),
           ("US recession in 2027?", "us-recession-in-2027", ["Economy"], "Yes", 0.23, -0.01, 9.2e5),
           ("Will the 10-year yield close above 4.5% this month?", "ten-year-above-4-5", ["Economy", "Rates"], "Yes", 0.31, 0.04, 6.4e5),
@@ -330,8 +319,6 @@ def handler(request: httpx.Request) -> httpx.Response:
         where = q.get("$where", "")
         codes = [c.strip("'") for c in where.split("in(")[1].split(")")[0].split(",")] if "in(" in where else ["13874A"]
         return httpx.Response(200, json=cot_json(codes))
-    if host == "www.aaii.com":
-        return httpx.Response(200, html=aaii_html())
     if host == "gamma-api.polymarket.com":
         return httpx.Response(200, json=events_json())
     if host == "earthquake.usgs.gov":

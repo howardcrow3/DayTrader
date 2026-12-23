@@ -287,7 +287,7 @@ def rolling_ratio(values: list[float], n: int) -> list[float]:
 
 
 def build_fear_greed(*, vix: list[float], spx: list[float], hy: list[float], nfci: list[float],
-                     sectors_above: tuple[int, int] | None, aaii: dict | None, cnn: float | None,
+                     sectors_above: tuple[int, int] | None, cnn: float | None,
                      crypto_fng: int | None, cot_pct: float | None, year: int = 252) -> dict:
     parts: dict[str, dict] = {}
 
@@ -314,9 +314,6 @@ def build_fear_greed(*, vix: list[float], spx: list[float], hy: list[float], nfc
     if sectors_above and sectors_above[1]:
         put("breadth", 100 * sectors_above[0] / sectors_above[1], f"{sectors_above[0]} of {sectors_above[1]} sectors above their 50-day average")
     feels, names = [], []
-    if aaii:
-        feels.append(clamp(50 + (aaii["bullish"] - aaii["bearish"]) * 1.25))
-        names.append(f"AAII bulls {aaii['bullish']:.0f}% vs bears {aaii['bearish']:.0f}%")
     if cnn is not None:
         feels.append(cnn)
         names.append(f"CNN index {cnn:.0f}")
@@ -356,7 +353,6 @@ PROBE = [
     ("alternative.me", "https://api.alternative.me/fng/?limit=1", "markets"),
     ("ECB", "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml", "markets"),
     ("CFTC", gauges.COT_URL + "?$limit=1", "markets"),
-    ("AAII", gauges.AAII_URL, "markets"),
     ("CNN fear and greed", "https://production.dataviz.cnn.io/index/fearandgreed/graphdata", "markets"),
     ("Polymarket events", gauges.GAMMA_EVENTS + "?limit=1", "markets"),
     ("Kalshi", gauges.KALSHI + "/events?limit=1", "markets"),
@@ -506,7 +502,6 @@ class Intel:
             Job("commodities", "Commodities", self.job_commodities, 6 * H, 96 * H),
             Job("crypto", "Crypto prices", self.job_crypto, 300, 1800),
             Job("cot", "CFTC positioning", self.job_cot, 12 * H, 9 * 24 * H),
-            Job("aaii", "AAII sentiment survey", self.job_aaii, 12 * H, 9 * 24 * H),
             Job("regime", "Regime radar", self.job_regime, H, 6 * H),
             Job("fear_greed", "Fear and greed composite", self.job_fear_greed, H, 6 * H),
             Job("filings", "SEC 8-K filings", self.job_filings, 600, 6 * H, needs="SEC_USER_AGENT"),
@@ -719,13 +714,6 @@ class Intel:
         async with net.client(timeout=90) as c:
             return build_cot(await gauges.fetch_cot(c, list(gauges.COT_CONTRACTS)))
 
-    async def job_aaii(self) -> dict:
-        async with net.client(timeout=30) as c:
-            rows = await gauges.fetch_aaii(c)
-        latest = rows[0]
-        return {"latest": latest, "spread": latest["bullish"] - latest["bearish"], "history": rows[:26],
-                "averages": {"bullish": 37.5, "neutral": 31.5, "bearish": 31.0}}  # AAII's published long-run averages
-
     async def _btc(self, client) -> tuple[list[float], list[float]]:
         hist = await gauges.fetch_coin_history(client, "bitcoin", 365)
         return [h[1] for h in hist], [h[2] for h in hist]
@@ -780,12 +768,11 @@ class Intel:
                 cnn = (await gauges.fetch_cnn_fng(c))["score"]
             except Exception as e:  # noqa: BLE001
                 errors["cnn"] = f"{type(e).__name__}: {e}"[:100]
-        aaii = (self.data("aaii") or {}).get("latest")
         fng = (self.data("crypto_fng") or {}).get("value")
         cot = next((r["percentile"] for r in (self.data("cot") or {}).get("rows", []) if r["code"] == "13874A"), None)
         vals = {k: [v for _, v in o] for k, o in series.items()}
         out = build_fear_greed(vix=vals.get("VIXCLS", []), spx=vals.get("SP500", []), hy=vals.get("BAMLH0A0HYM2", []),
-                               nfci=vals.get("NFCI", []), sectors_above=(above, total) if total else None, aaii=aaii,
+                               nfci=vals.get("NFCI", []), sectors_above=(above, total) if total else None,
                                cnn=cnn, crypto_fng=fng, cot_pct=cot)
         hist = dict(self.store.get("intel_hist:fear_greed", []))
         hist[dt.date.today().isoformat()] = out["score"]

@@ -25,7 +25,7 @@ def ran(tmp_path, monkeypatch):
     monkeypatch.setenv("LAB_BREADTH_FILE", str(tmp_path / "none.json"))
     runner = intel.Intel(cfg, store)
     asyncio.run(runner.run_once())
-    asyncio.run(runner.run(next(j for j in runner.jobs if j.name == "fear_greed")))  # second pass sees AAII and COT
+    asyncio.run(runner.run(next(j for j in runner.jobs if j.name == "fear_greed")))  # second pass sees COT
     return cfg, store, runner
 
 
@@ -67,14 +67,11 @@ def test_crypto_splits_coins_from_stablecoins_and_grades_pegs(ran):
     assert pegs["tether"] == "on peg" and pegs["ethena-usde"] == "slight" and "spark" not in crypto["stablecoins"][0]
 
 
-def test_positioning_and_survey(ran):
+def test_positioning(ran):
     _, store, _ = ran
     cot = store.get("intel:cot")
     assert len(cot["rows"]) == len(intel.gauges.COT_CONTRACTS)
     assert all(0 <= r["percentile"] <= 100 for r in cot["rows"])
-    aaii = store.get("intel:aaii")
-    assert aaii["spread"] == pytest.approx(aaii["latest"]["bullish"] - aaii["latest"]["bearish"])
-    assert len(aaii["history"]) == 26
 
 
 def test_regime_and_fear_greed_use_every_input_they_can(ran):

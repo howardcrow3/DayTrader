@@ -99,8 +99,6 @@ export interface Commodity { label: string; unit: string; price?: number; date?:
 export interface Coin { id: string; symbol: string; name: string; price: number; market_cap: number | null; volume: number | null; chg_24h: number | null; chg_7d: number | null; spark?: number[]; deviation?: number; state?: string }
 export interface Crypto { coins: Coin[]; stablecoins: Coin[] }
 export interface CotRow { code: string; label: string; date: string; net: number; change: number; oi: number | null; net_pct_oi: number | null; percentile: number | null; series: number[] }
-export interface AaiiRow { date: string; bullish: number; neutral: number; bearish: number }
-export interface Aaii { latest: AaiiRow; spread: number; history: AaiiRow[]; averages: { bullish: number; neutral: number; bearish: number } }
 export interface RegimeSignal { name: string; bullish: boolean | null; value: string; rule: string }
 export interface Regime { signals: RegimeSignal[]; bullish: number; known: number; share: number | null; verdict: string | null; mayer: number | null }
 export interface FgPart { key: string; score: number; weight: number; detail: string; note: string }
@@ -124,7 +122,7 @@ export interface Shipping { as_of: string; rows: Chokepoint[] }
 export interface IntelData {
   curve: Curve | null; stress: Stress | null; debt: Debt | null; fx: Fx | null; rates: { rows: BankRate[] } | null;
   commodities: { rows: Commodity[] } | null; crypto: Crypto | null; crypto_fng: { value: number; label: string; series: number[] } | null;
-  cot: { as_of: string; rows: CotRow[] } | null; aaii: Aaii | null; regime: Regime | null; fear_greed: FearGreed | null;
+  cot: { as_of: string; rows: CotRow[] } | null; regime: Regime | null; fear_greed: FearGreed | null;
   filings: Filing[] | null; earnings: Earning[] | null; predictions: Prediction[] | null; breadth: Breadth | null;
   btc_etfs: { symbol: string; quote: Quote | null }[];
   energy: Energy | null; shipping: Shipping | null;

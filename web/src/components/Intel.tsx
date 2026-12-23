@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Aaii, Breadth, CotRow, Crypto, Curve, Debt, FearGreed, Fx, IntelData, JobState, Regime, Stress } from "../api";
+import type { Breadth, CotRow, Crypto, Curve, Debt, FearGreed, Fx, IntelData, JobState, Regime, Stress } from "../api";
 import { useOpenDetail } from "../detail";
 import { ago, compact, fmtChange, fmtDate, fmtPrice } from "../format";
 import { Panel } from "./Panel";
@@ -465,7 +465,7 @@ export function CryptoPanel({ data }: { data?: IntelData }) {
   );
 }
 
-// --- Positioning: CFTC and AAII ---------------------------------------------------------
+// --- Positioning: CFTC ---------------------------------------------------------
 function CotView({ rows, asOf }: { rows: CotRow[]; asOf: string }) {
   return (
     <>
@@ -481,28 +481,11 @@ function CotView({ rows, asOf }: { rows: CotRow[]; asOf: string }) {
   );
 }
 
-function AaiiView({ a }: { a: Aaii }) {
-  const rows: [string, number, number, string][] = [["Bullish", a.latest.bullish, a.averages.bullish, "greed1"], ["Neutral", a.latest.neutral, a.averages.neutral, "mid"], ["Bearish", a.latest.bearish, a.averages.bearish, "fear1"]];
-  return (
-    <>
-      <p className="hint">AAII's weekly survey of individual investors, week of {a.latest.date}. The tick marks the long-run average.</p>
-      <ul className="bars wide">{rows.map(([name, v, avg, tone]) => (
-        <li key={name}><span className="bar-name">{name}</span>
-          <span className="bar-track"><span className={`bar-fill ${tone}`} style={{ width: `${v}%` }} /><span className="bar-tick" style={{ left: `${avg}%` }} /></span>
-          <span className="num bar-val">{v.toFixed(1)}%</span></li>))}</ul>
-      <div className="verdict"><span className={`verdict-word ${cls(a.spread)}`}>{a.spread >= 0 ? "+" : ""}{a.spread.toFixed(1)}</span><span className="muted">bulls minus bears, in points</span></div>
-      {a.history.length > 3 && <Line values={[...a.history].reverse().map((h) => h.bullish - h.bearish)} tone="series" height={34} />}
-    </>
-  );
-}
-
 export function Positioning({ data }: { data?: IntelData }) {
-  const [tab, setTab] = useState<"cot" | "aaii">("cot");
   return (
-    <Panel title="Positioning" right={<Tabs tabs={[["cot", "Futures (CFTC)"], ["aaii", "Investor survey"]]} value={tab} onChange={setTab} />}>
-      {tab === "cot" && data?.cot && <CotView rows={data.cot.rows} asOf={data.cot.as_of} />}
-      {tab === "aaii" && data?.aaii && <AaiiView a={data.aaii} />}
-      <Age data={data} job={tab} />
+    <Panel title="Positioning" right={<span className="muted">Futures (CFTC)</span>}>
+      {data?.cot && <CotView rows={data.cot.rows} asOf={data.cot.as_of} />}
+      <Age data={data} job="cot" />
     </Panel>
   );
 }

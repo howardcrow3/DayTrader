@@ -154,7 +154,7 @@ def price_first(stories: list[dict], now: float, min_before: float = 2.0, keep: 
 
 # --- market gauges at an extreme -------------------------------------------------------------------
 def gauges(data: dict) -> list[dict]:
-    """`data` maps a job name to what it stored (fear_greed, curve, stress, cot, aaii, breadth)."""
+    """`data` maps a job name to what it stored (fear_greed, curve, stress, cot, breadth)."""
     out = []
     fg = data.get("fear_greed")
     if fg and fg.get("score") is not None:
@@ -192,11 +192,6 @@ def gauges(data: dict) -> list[dict]:
         if rows:
             out.append(_sig("gauge", f"cot:{side}", "warn", f"Speculators near a three-year extreme {side} in {_list([r['label'] for r in rows])}",
                             "Net futures positions compared with every week of the last three years.", 56 + min(8, 2 * len(rows))))
-    aaii = data.get("aaii")
-    if aaii and abs(aaii.get("spread") or 0) >= 20:
-        s = aaii["spread"]
-        out.append(_sig("gauge", "aaii", "up" if s > 0 else "down", f"Individual investors lopsidedly {'bullish' if s > 0 else 'bearish'}",
-                        f"Bulls minus bears at {s:+.1f} points in the latest AAII survey, a reading often treated as contrary.", 50 + min(30, abs(s) / 2)))
     m = (data.get("breadth") or {}).get("market")
     if m and m["latest"].get("above50") is not None:
         a = m["latest"]["above50"]
@@ -274,7 +269,7 @@ def build(store, intel_data, now: float | None = None, limit: int = 24) -> list[
                          intel_data("earnings") or [], store.get("quotes", {}), now),
         lambda: [] if settling else topic_surges(news, now),
         lambda: price_first(store.get("stories", []), now),
-        lambda: gauges({k: intel_data(k) for k in ("fear_greed", "curve", "stress", "cot", "aaii", "breadth")}),
+        lambda: gauges({k: intel_data(k) for k in ("fear_greed", "curve", "stress", "cot", "breadth")}),
         lambda: odds_moves(intel_data("predictions") or []),
         lambda: world_signals(world.get("events", []), [] if settling else geo.news_heat(news, now), now),
         lambda: supply_signals(intel_data("shipping"), intel_data("energy")),
