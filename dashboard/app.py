@@ -340,6 +340,30 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         b["written"] = brief_ai.current(store.get("brief_ai"), b, now)
         return b
 
+    def need_token(request: Request) -> None:
+        """For the paths the login proxy lets through to Claude's scheduled runs: refuses everyone when no token is set."""
+        want = os.environ.get("LAB_API_TOKEN", "")
+        got = request.headers.get("x-lab-token", "")
+        if not want or not hmac.compare_digest(want.encode(), got.encode()):
+            raise HTTPException(403, "lab token required")
+
+    @app.get("/api/feeds")
+    def feeds(request: Request):
+        """Which feeds are down, since when, and what each one last sent. Read by the daily repair check
+        (docs/feed-repair.md). Read-only, no keys, nothing personal; same token as /api/lab."""
+        need_token(request)
+        now = time.time()
+        jobs = [{k: j[k] for k in ("name", "label", "state", "age", "every", "error", "fails", "failing_since", "retry_at")}
+                for j in intel.health()["jobs"]]
+        core = [{"name": n, "label": n, "state": "fresh" if s.get("ok") else "failing", "age": now - s["at"] if s.get("at") else None,
+                 **{k: s.get(k) for k in ("error", "fails", "failing_since", "retry_at", "errors")}}
+                for n, s in store.get("status", {}).items()]
+        rows = jobs + core
+        for r in rows:
+            if r["state"] in ("failing", "stale"):
+                r["sample"] = store.get(f"sample:{r['name']}")
+        return {"now": now, "feeds": rows, "problems": watchdog.current(store)["problems"]}
+
     @app.get("/api/lab")
     def lab_ledger(request: Request):
         """The research lab's ledger as the server last wrote it: every strategy tested and its verdict.
@@ -348,10 +372,7 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         proxy lets this one path through so Claude's weekly run can read it, so the app itself
         asks for the X-Lab-Token header to match LAB_API_TOKEN, and refuses everyone when no
         token is set."""
-        want = os.environ.get("LAB_API_TOKEN", "")
-        got = request.headers.get("x-lab-token", "")
-        if not want or not hmac.compare_digest(want.encode(), got.encode()):
-            raise HTTPException(403, "lab token required")
+        need_token(request)
         path = Path(os.environ.get("LAB_LEDGER_FILE", "/opt/lab/data/lab/ledger/public.json"))
         try:
             data = json.loads(path.read_text())

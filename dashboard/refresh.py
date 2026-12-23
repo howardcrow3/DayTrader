@@ -592,13 +592,17 @@ class Refresher:
     async def run_job(self, fn) -> None:
         name = fn.__name__
         try:
-            await asyncio.wait_for(fn(), timeout=self.JOB_TIMEOUT)
+            with net.recording() as answers:
+                await asyncio.wait_for(fn(), timeout=self.JOB_TIMEOUT)
         except asyncio.TimeoutError as e:
             self._fail(self.JOB_STATUS.get(name, name), str(e) or f"still running after {self.JOB_TIMEOUT // 60} minutes, so it was stopped")
         except Exception as e:  # noqa: BLE001
             self._fail(self.JOB_STATUS.get(name, name), e)
         else:
             self.status.pop(name, None)  # an old crash recorded under the function name
+        key = self.JOB_STATUS.get(name, name)
+        if (self.status.get(key) or {}).get("ok") is False:
+            self.store.put(f"sample:{key}", net.describe(answers))
 
     async def run_forever(self) -> None:
         r = self.cfg["refresh"]
