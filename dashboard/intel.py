@@ -546,13 +546,15 @@ class Intel:
             self.store.put("intel_meta", self.meta)
             return
         try:
-            result = await asyncio.wait_for(job.fn(), timeout=180)
+            with net.recording() as answers:
+                result = await asyncio.wait_for(job.fn(), timeout=180)
             self.store.put(f"intel:{job.name}", result)
             count = len(result) if isinstance(result, list) else None
             self.meta.setdefault(job.name, {}).pop("waiting_for", None)
             self._record(job, True, started, count=count)
         except Exception as e:  # noqa: BLE001
             self._record(job, False, started, f"{type(e).__name__}: {e}")
+            self.store.put(f"sample:{job.name}", net.describe(answers))
 
     def due(self, job: Job, now: float) -> bool:
         m = self.meta.get(job.name, {})
