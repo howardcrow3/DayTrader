@@ -92,7 +92,6 @@ AWS: works = confirmed from EC2; in use = live on the dashboard, not flagged; un
 
 | Source | Covers | Key | Limits | Format | AWS | Licence | On dashboard | Rec | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [AAII investor sentiment survey](https://www.aaii.com/sentimentsurvey/sent_results) | Weekly bull/bear/neutral survey | none | Unofficial page scrape | HTML | works | personal | yes |  | May block servers; check Data health. |
 | [CNN Fear & Greed data](https://production.dataviz.cnn.io/index/fearandgreed/graphdata) | CNN's Fear & Greed index and its seven parts | none | Unofficial | JSON | works | personal | yes |  | Unofficial endpoint; dashboard computes its own gauge as a fallback. |
 | [CoinGecko](https://api.coingecko.com/api/v3) | Crypto prices, market caps, trending coins | none | Public: roughly 5-15 calls/minute; free Demo key: 30/minute, 10k/month | JSON | works | personal | yes |  |  |
 | [Crypto Fear & Greed (alternative.me)](https://api.alternative.me/fng/) | Crypto sentiment index, daily | none | 60 requests/minute | JSON | works | personal | yes |  |  |
@@ -100,3 +99,4 @@ AWS: works = confirmed from EC2; in use = live on the dashboard, not flagged; un
 | [Polymarket Data API v2](https://data-api.polymarket.com/v2) | Trades, positions and leaderboards; used for the whale tracker | none | None published | JSON | works | personal | yes |  | v1 retired Oct/Nov 2026. |
 | [Polymarket Gamma API](https://gamma-api.polymarket.com/events) | Event and market metadata with current odds | none | None published | JSON | works | personal | yes |  |  |
 | [Reddit subreddit JSON / RSS](https://www.reddit.com/r/wallstreetbets/hot.json) | Hot posts on r/wallstreetbets, r/stocks, r/economics | none | Unauthenticated access is heavily limited; OAuth app gives 100 queries/minute | JSON / RSS (.rss) | blocked | personal | yes |  | EC2 probe 2026-12-13: 403 Blocked. Needs a Reddit OAuth app (planned for World Monitor phase 4). |
+| [AAII investor sentiment survey](https://www.aaii.com/sentimentsurvey/sent_results) | Weekly bull/bear/neutral survey | none | Unofficial page scrape | HTML | blocked | personal |  | no | AAII's bot protection refuses automated requests, so the dashboard dropped it on 2026-12-23. |

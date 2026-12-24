@@ -58,15 +58,15 @@ def test_gauges_speak_only_at_extremes():
             "curve": {"spread_10y_2y": {"latest": 0.5, "inverted_days": 0, "series": [["d", 0.4]] * 40}},
             "stress": {"cards": [{"id": "NFCI", "label": "Chicago Fed", "level": "normal", "percentile": 40}]},
             "cot": {"rows": [{"code": "13874A", "label": "S&P 500 (E-mini)", "percentile": 50}]},
-            "aaii": {"spread": 6.0}, "breadth": {"market": {"latest": {"above50": 55.0}}}}
+            "breadth": {"market": {"latest": {"above50": 55.0}}}}
     assert signals.gauges(calm) == [] and signals.gauges({}) == []
     wild = {"fear_greed": {"score": 18, "label": "Extreme fear", "history": [["d", 40]] * 5 + [["d", 18]]},
             "curve": {"spread_10y_2y": {"latest": -0.2, "inverted_days": 12, "series": []}},
             "stress": {"cards": [{"id": "NFCI", "label": "Chicago Fed index", "level": "high", "percentile": 96}]},
             "cot": {"rows": [{"code": "13874A", "label": "S&P 500 (E-mini)", "percentile": 3}]},
-            "aaii": {"spread": -28.0}, "breadth": {"market": {"latest": {"above50": 12.0}}}}
+            "breadth": {"market": {"latest": {"above50": 12.0}}}}
     got = {s["id"]: s for s in signals.gauges(wild)}
-    assert set(got) == {"gauge:fear_greed", "gauge:fear_greed_swing", "gauge:curve", "gauge:stress", "gauge:cot:short", "gauge:aaii", "gauge:breadth"}
+    assert set(got) == {"gauge:fear_greed", "gauge:fear_greed_swing", "gauge:curve", "gauge:stress", "gauge:cot:short", "gauge:breadth"}
     assert got["gauge:fear_greed"]["title"] == "Fear and greed at 18: extreme fear" and got["gauge:fear_greed"]["tone"] == "down"
     assert "22 points toward fear" in got["gauge:fear_greed_swing"]["title"]
     assert "12 sessions" in got["gauge:curve"]["detail"] and "extreme short in S&P 500" in got["gauge:cot:short"]["title"]

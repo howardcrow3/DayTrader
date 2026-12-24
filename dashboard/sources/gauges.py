@@ -168,36 +168,6 @@ async def fetch_cot(client: httpx.AsyncClient, codes: list[str], weeks: int = 15
     return parse_cot(r.json())
 
 
-# --- AAII investor sentiment survey (weekly, scraped) -------------------------------------
-AAII_URL = "https://www.aaii.com/sentimentsurvey/sent_results"
-_ROW = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S | re.I)
-_CELL = re.compile(r"<t[dh][^>]*>(.*?)</t[dh]>", re.S | re.I)
-_TAG = re.compile(r"<[^>]+>")
-
-
-def parse_aaii(html: str) -> list[dict]:
-    """Results table -> newest-first [{date: 'Dec 10', bullish, neutral, bearish}] in percent."""
-    out = []
-    for row in _ROW.findall(html):
-        cells = [_TAG.sub("", c).replace("&nbsp;", " ").strip() for c in _CELL.findall(row)]
-        if len(cells) < 4:
-            continue
-        nums = [_num(c) for c in cells[1:4]]
-        if any(n is None for n in nums) or not 95 <= sum(nums) <= 105:
-            continue
-        out.append({"date": cells[0], "bullish": nums[0], "neutral": nums[1], "bearish": nums[2]})
-    return out
-
-
-async def fetch_aaii(client: httpx.AsyncClient) -> list[dict]:
-    r = await client.get(AAII_URL)
-    r.raise_for_status()
-    rows = parse_aaii(r.text)
-    if not rows:
-        raise ValueError("AAII page had no survey rows (layout changed or the request was blocked)")
-    return rows
-
-
 # --- CNN Fear & Greed (one input to our own composite; often refuses servers) -------------
 async def fetch_cnn_fng(client: httpx.AsyncClient) -> dict:
     r = await client.get("https://production.dataviz.cnn.io/index/fearandgreed/graphdata")

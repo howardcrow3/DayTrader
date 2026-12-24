@@ -145,15 +145,15 @@ def test_fear_greed_extremes_and_reweights_when_inputs_are_missing():
     rising_spx = [4000 * 2.718281828 ** (1e-5 * i * i) for i in range(n)]  # an accelerating rally
     greedy = intel.build_fear_greed(vix=falling_vix, spx=rising_spx, hy=[6 - i * 0.005 for i in range(n)],
                                     nfci=[0.5 - i * 0.01 for i in range(110)], sectors_above=(11, 11),
-                                    aaii={"bullish": 60, "bearish": 20}, cnn=90, crypto_fng=85, cot_pct=95)
+                                    cnn=90, crypto_fng=85, cot_pct=95)
     assert greedy["score"] >= 85 and greedy["label"] == "Extreme greed" and greedy["coverage"] == 100 and not greedy["missing"]
-    fearful = intel.build_fear_greed(vix=falling_vix[::-1], spx=[], hy=[], nfci=[], sectors_above=(1, 11), aaii=None,
+    fearful = intel.build_fear_greed(vix=falling_vix[::-1], spx=[], hy=[], nfci=[], sectors_above=(1, 11),
                                      cnn=None, crypto_fng=None, cot_pct=None)
     assert fearful["label"] == "Extreme fear"
     assert {p["key"] for p in fearful["parts"]} == {"volatility", "breadth"}
     assert fearful["coverage"] == 30 and "credit" in fearful["missing"]
     with pytest.raises(ValueError):
-        intel.build_fear_greed(vix=[], spx=[], hy=[], nfci=[], sectors_above=None, aaii=None, cnn=None, crypto_fng=None, cot_pct=None)
+        intel.build_fear_greed(vix=[], spx=[], hy=[], nfci=[], sectors_above=None, cnn=None, crypto_fng=None, cot_pct=None)
 
 
 def test_fg_label_bands():

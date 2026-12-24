@@ -73,19 +73,6 @@ def test_parse_cot_nets_long_minus_short_per_contract():
     assert [(r["date"], r["net"]) for r in out["13874A"]] == [("2026-12-01", 300.0), ("2026-12-08", -200.0)]
 
 
-AAII = """<table><tr><th>Reported Date</th><th>Bullish</th><th>Neutral</th><th>Bearish</th></tr>
-<tr><td>Dec 10</td><td>44.0%</td><td>26.0%</td><td>30.0%</td></tr>
-<tr><td> Dec 3 </td><td><b>38.5%</b></td><td>30.5%</td><td>31.0%</td></tr>
-<tr><td>Historical view</td><td>1</td><td>2</td><td>3</td></tr></table>"""
-
-
-def test_parse_aaii_keeps_only_rows_that_sum_to_100():
-    rows = gauges.parse_aaii(AAII)
-    assert rows == [{"date": "Dec 10", "bullish": 44.0, "neutral": 26.0, "bearish": 30.0},
-                    {"date": "Dec 3", "bullish": 38.5, "neutral": 30.5, "bearish": 31.0}]
-    assert gauges.parse_aaii("<html>Access denied</html>") == []
-
-
 def test_parse_events_drops_sports_and_ranks_by_24h_volume():
     payload = [
         {"id": 1, "title": "Fed decision in January?", "slug": "fed-jan", "volume24hr": 5000, "volume": 90000, "endDate": "2027-01-27T00:00:00Z",

@@ -272,7 +272,7 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
     def intel_all():
         """Every market-intelligence gauge in one call, each with the age of its data."""
         quotes = store.get("quotes", {})
-        names = ["curve", "stress", "debt", "fx", "rates", "commodities", "crypto", "crypto_fng", "cot", "aaii",
+        names = ["curve", "stress", "debt", "fx", "rates", "commodities", "crypto", "crypto_fng", "cot",
                  "regime", "fear_greed", "filings", "earnings", "predictions", "breadth", "energy", "shipping"]
         out = {n: intel.data(n) for n in names}
         if out["commodities"]:
