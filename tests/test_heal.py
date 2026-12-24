@@ -21,20 +21,24 @@ def test_waits_grow_to_an_hour_and_never_pass_the_jobs_own_interval():
     assert heal.wait(1, 12 * H, None, floor=6 * H) == 6 * H
 
 
-def test_a_loop_that_crashes_or_returns_is_started_again():
+def test_a_loop_that_crashes_is_started_again_and_one_that_finishes_is_left_alone(caplog):
     runs = []
 
     async def fn():
         runs.append(1)
-        if len(runs) == 1:
+        if len(runs) < 3:
             raise RuntimeError("boom")
-        if len(runs) == 3:
-            await asyncio.sleep(60)
+
+    asyncio.run(asyncio.wait_for(heal.keep_running("x", fn, pause=0), 5))
+    assert len(runs) == 3
+    assert sum(r.levelname == "ERROR" for r in caplog.records) == 2       # the crashes, not the finish
+
+    async def forever():
+        await asyncio.sleep(60)
 
     async def go():
-        t = asyncio.create_task(heal.keep_running("x", fn, pause=0))
-        await asyncio.sleep(0.05)
-        assert len(runs) == 3 and not t.done()
+        t = asyncio.create_task(heal.keep_running("y", forever, pause=0))
+        await asyncio.sleep(0.01)
         t.cancel()
         await asyncio.gather(t, return_exceptions=True)
         assert t.cancelled()

@@ -29,15 +29,15 @@ def test_a_failing_feed_is_served_with_what_it_sent_and_no_keys(tmp_path, monkey
     store = Store(tmp_path / "t.db")
     app = create_app(load_config(), store, background=False)
     it = app.state.intel
-    aaii = next(j for j in it.jobs if j.name == "aaii")
-    aaii.fn = job
-    asyncio.run(it.run(aaii))
+    fx = next(j for j in it.jobs if j.name == "fx")
+    fx.fn = job
+    asyncio.run(it.run(fx))
     api = TestClient(app)
     assert api.get("/api/feeds").status_code == 403            # no token configured: nobody gets in
     monkeypatch.setenv("LAB_API_TOKEN", "s3cret")
     assert api.get("/api/feeds", headers={"X-Lab-Token": "wrong"}).status_code == 403
     r = api.get("/api/feeds", headers={"X-Lab-Token": "s3cret"})
-    row = next(f for f in r.json()["feeds"] if f["name"] == "aaii")
+    row = next(f for f in r.json()["feeds"] if f["name"] == "fx")
     assert row["state"] == "failing" and row["fails"] == 1 and "no survey rows" in row["error"]
     answers = row["sample"]["answers"]
     assert [a["url"] for a in answers] == [f"https://example.com/p{i}" for i in (2, 3, 4)]

@@ -30,11 +30,14 @@ def wait(fails: int, every: float, error: str | None = None, floor: float = 0) -
 
 
 async def keep_running(name: str, fn: Callable[[], Awaitable[None]], pause: float = 30) -> None:
-    """Run a loop that should never end, and start it again if it does. Cancelling still stops it."""
+    """Run a background loop and start it again if it crashes. Cancelling still stops it.
+
+    A loop that returns has decided it has nothing to do (the written brief without an Anthropic key), so it is left alone."""
     while True:
         try:
             await fn()
-            log.error("%s stopped by itself; starting it again", name)
+            log.info("%s has nothing to do and stopped", name)
+            return
         except Exception:  # noqa: BLE001 - one crash must not leave the site frozen until a restart
             log.exception("%s crashed; starting it again in %.0f s", name, pause)
         await asyncio.sleep(pause)
