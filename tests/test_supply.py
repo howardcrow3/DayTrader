@@ -1,6 +1,7 @@
 """Energy prices, shipping chokepoints and the military aircraft layer."""
 import asyncio
 
+import httpx
 import pytest
 
 from dashboard import intel, risk, signals
@@ -26,6 +27,21 @@ def test_chokepoints_say_so_when_the_table_refuses_or_is_empty():
     with pytest.raises(ValueError, match="no usable"):
         supply.parse_chokepoints({"features": []})
     assert supply._day("2026-12-10T00:00:00Z") == "2026-12-10" and supply._day("soon") is None and supply._day(None) is None
+
+
+def test_a_busy_portwatch_is_asked_again_in_minutes_not_an_hour(tmp_path, monkeypatch):
+    """Seen live 2026-12-28: the quota is per minute and shared by every PortWatch user, but we waited an hour between tries."""
+    from dashboard.db import Store
+    refusal = {"error": {"code": 429, "message": "Unable to perform query. Too many requests.", "details": [
+        "API calls quota exceeded (7848 request units)! maximum allowed request units (6000) per Minute. Retry after 60 sec."]}}
+    monkeypatch.setattr(intel.net, "client", lambda timeout=20.0: httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=refusal))))
+    runner = intel.Intel({}, Store(tmp_path / "t.db"))
+    job = next(j for j in runner.jobs if j.name == "shipping")
+    asyncio.run(runner.run(job))
+    m = runner.meta["shipping"]
+    assert m["ok"] is False and "429" in m["error"] and "Retry after 60 sec" in m["error"]
+    assert abs(m["retry_at"] - m["error_at"] - 120) < 1
 
 
 def test_military_layer_keeps_only_aircraft_in_the_air_with_a_fresh_position():

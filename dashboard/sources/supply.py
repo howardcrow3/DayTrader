@@ -40,7 +40,10 @@ def _mean(values: list[float]) -> float | None:
 def parse_chokepoints(payload: dict) -> dict:
     """One row per chokepoint: the latest week against the four weeks before it."""
     if payload.get("error"):
-        raise ValueError(f"PortWatch refused the query: {str(payload['error'])[:140]}")
+        # Whole text, because a "too many requests" ends with how long to wait, and heal.wait reads that.
+        e = payload["error"]
+        text = " ".join(str(t) for t in [e.get("message"), *(e.get("details") or [])] if t)
+        raise ValueError(f"PortWatch refused the query ({e.get('code')}): {text[:240]}")
     days: dict[str, dict[str, dict]] = {}
     for f in payload.get("features") or []:
         a = f.get("attributes") or {}

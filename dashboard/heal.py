@@ -16,16 +16,18 @@ log = logging.getLogger("dashboard.heal")
 
 STEPS = (120, 300, 900, 900, 3600)   # wait after the 1st, 2nd, ... failure in a row; the last one repeats
 RATE_LIMITED = re.compile(r"\b429\b|too many requests|rate.?limit", re.I)
+RETRY_AFTER = re.compile(r"retry after (\d+)\s*s", re.I)
 
 
 def wait(fails: int, every: float, error: str | None = None, floor: float = 0) -> float:
     """Seconds until the next try after `fails` failures in a row. Never longer than the job's own `every`.
 
     `floor` is the soonest a job may be retried, for sources that count calls. A source that says
-    "too many requests" is given an hour."""
+    "too many requests" is given an hour, unless it says itself how long to wait: then that is the least."""
     step = STEPS[min(max(fails, 1), len(STEPS)) - 1]
     if error and RATE_LIMITED.search(error):
-        step = max(step, 3600)
+        said = RETRY_AFTER.search(error)
+        step = max(step, int(said.group(1)) if said else 3600)
     return min(every, max(step, floor))
 
 
