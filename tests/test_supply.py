@@ -44,6 +44,33 @@ def test_a_busy_portwatch_is_asked_again_in_minutes_not_an_hour(tmp_path, monkey
     assert abs(m["retry_at"] - m["error_at"] - 120) < 1
 
 
+def test_shipping_is_only_queried_when_the_table_has_changed(tmp_path, monkeypatch):
+    """The table changes about weekly. Its description is served from a cache even while queries are refused, so it can
+    say that what we hold is still the latest. Only a run that began well after the last edit counts as holding it."""
+    import time
+    from dashboard.db import Store
+    asked, state = [], {"edited": time.time() - 5 * 86400, "refuse": False}
+
+    def answer(request):
+        if not request.url.path.endswith("/query"):
+            return httpx.Response(200, json={"editingInfo": {"dataLastEditDate": state["edited"] * 1000}} if state["edited"] else {})
+        asked.append(dict(request.url.params))
+        return httpx.Response(200, json={"error": {"code": 429, "message": "Too many requests."}} if state["refuse"] else fakes.chokepoints_json())
+
+    monkeypatch.setattr(intel.net, "client", lambda timeout=20.0: httpx.AsyncClient(transport=httpx.MockTransport(answer)))
+    runner = intel.Intel({}, Store(tmp_path / "t.db"))
+    job = next(j for j in runner.jobs if j.name == "shipping")
+    run = lambda: asyncio.run(runner.run(job)) or runner.meta["shipping"]["ok"]
+    assert run() and len(asked) == 1 and asked[0]["cacheHint"] == "true"      # nothing held yet
+    held = runner.data("shipping")
+    state["refuse"] = True
+    assert run() and len(asked) == 1 and runner.data("shipping") == held      # unchanged: no query to be refused
+    state["edited"] = time.time() - 60
+    assert not run() and len(asked) == 2                                      # new data we do not have is still a failure
+    state["edited"] = None
+    assert not run() and len(asked) == 3                                      # and so is not knowing
+
+
 def test_military_layer_keeps_only_aircraft_in_the_air_with_a_fresh_position():
     rows = supply.parse_military(fakes.military_json(), NOW)
     assert [r["title"] for r in rows] == ["RCH421 (C17)", "ZZ330 (A332)"]
