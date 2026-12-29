@@ -708,6 +708,9 @@ class Intel:
 
     async def job_shipping(self) -> dict:
         async with net.client(timeout=60) as c:
+            held = self.data("shipping")
+            if held and await supply.unchanged_since(c, (self.meta.get("shipping") or {}).get("at")):
+                return held             # the table has not changed since we read it: nothing to ask for
             return await supply.fetch_chokepoints(c)
 
     async def job_crypto(self) -> dict:

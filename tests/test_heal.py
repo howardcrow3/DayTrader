@@ -18,6 +18,9 @@ def test_waits_grow_to_an_hour_and_never_pass_the_jobs_own_interval():
     assert heal.wait(5, 600) == 600
     assert heal.wait(1, 12 * H, "HTTPStatusError: Client error '429 Too Many Requests'") == 3600
     assert heal.wait(1, 12 * H, "ReadTimeout") == 120
+    # A source that names its own pause is taken at its word, and the usual steps still apply on top.
+    assert [heal.wait(n, 12 * H, "429 Too many requests. Retry after 60 sec.") for n in range(1, 6)] == [120, 300, 900, 900, 3600]
+    assert heal.wait(1, 12 * H, "429 Too many requests. Retry after 600 seconds") == 600
     assert heal.wait(1, 12 * H, None, floor=6 * H) == 6 * H
 
 

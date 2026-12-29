@@ -16,6 +16,7 @@ import time
 import httpx
 
 PORTWATCH_URL = "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/Daily_Chokepoints_Data/FeatureServer/0/query"
+CACHE_SLACK = 2 * 3600     # both the table's description and its answers may be an hour old (cacheMaxAge 3600)
 PORTWATCH_FIELDS = "portid,portname,date,n_total,n_tanker,n_container,n_dry_bulk"
 ADSB_MIL_URL = "https://api.adsb.lol/v2/mil"
 # The ones that move markets come first; the rest follow by traffic.
@@ -40,7 +41,10 @@ def _mean(values: list[float]) -> float | None:
 def parse_chokepoints(payload: dict) -> dict:
     """One row per chokepoint: the latest week against the four weeks before it."""
     if payload.get("error"):
-        raise ValueError(f"PortWatch refused the query: {str(payload['error'])[:140]}")
+        # Whole text, because a "too many requests" ends with how long to wait, and heal.wait reads that.
+        e = payload["error"]
+        text = " ".join(str(t) for t in [e.get("message"), *(e.get("details") or [])] if t)
+        raise ValueError(f"PortWatch refused the query ({e.get('code')}): {text[:240]}")
     days: dict[str, dict[str, dict]] = {}
     for f in payload.get("features") or []:
         a = f.get("attributes") or {}
@@ -71,10 +75,24 @@ def parse_chokepoints(payload: dict) -> dict:
     return {"as_of": max(r["as_of"] for r in rows), "rows": rows}
 
 
+async def unchanged_since(client: httpx.AsyncClient, at: float | None) -> bool:
+    """Whether PortWatch's table was last edited before `at`, our last good run. Its description comes from Esri's
+    cache, so it answers even when the shared query quota is used up. False when it does not say."""
+    if not at:
+        return False
+    try:
+        r = await client.get(PORTWATCH_URL.removesuffix("/query"), params={"f": "json"})
+        edited = r.raise_for_status().json()["editingInfo"]["dataLastEditDate"] / 1000
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        return False
+    return edited + CACHE_SLACK < at
+
+
 async def fetch_chokepoints(client: httpx.AsyncClient) -> dict:
     # Newest first with no date filter: whatever the server's page size is, the rows that come back are the latest ones.
     r = await client.get(PORTWATCH_URL, params={"where": "1=1", "outFields": PORTWATCH_FIELDS, "orderByFields": "date DESC",
-                                                "resultRecordCount": 2000, "returnGeometry": "false", "f": "json"})
+                                                "resultRecordCount": 2000, "returnGeometry": "false", "f": "json",
+                                                "cacheHint": "true"})     # Esri's advice for a query that never varies
     r.raise_for_status()
     return parse_chokepoints(r.json())
 
