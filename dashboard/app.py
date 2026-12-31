@@ -15,7 +15,7 @@ from fastapi import Request, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import brief, brief_ai, geo, heal, monitors, net, public_api, risk, signals, watchdog
+from . import brief, brief_ai, company_news, geo, heal, monitors, net, public_api, risk, signals, watchdog
 from .config import database_path, load_config, load_env
 from .db import Store
 from .intel import Intel, extra_symbols
@@ -420,6 +420,9 @@ def create_app(cfg: dict | None = None, store: Store | None = None, background: 
         quotes = store.get("quotes", {})
         return [{**m, "quote": with_fallback(quotes, m["symbol"])} for m in cfg["markets"]]
 
+    # Before the market data API: that one asks for API_TOKEN on every path of its own, this one for the app's own token.
+    app.state.company_news = company_news.Service(store, cfg.get("company_news", {}))
+    app.include_router(company_news.build_router(app.state.company_news))
     app.include_router(public_api.build_router(store, cfg, tiles_now, current_signals, brief_now))
 
     # --- monitors and alerts ---------------------------------------------------------------------
