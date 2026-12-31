@@ -23,8 +23,9 @@ The first call answers `202` with `{"status": "working", "retry_after": 5}`; sen
 ## Turning it on
 
 1. In `/opt/daytrader/.env`: `BRAVE_API_KEY`, `ANTHROPIC_API_KEY` (already there for story summaries), and one
-   `COMPANY_NEWS_TOKEN_<APP>` for each app, at least 24 characters. Make one on the server without showing it:
-   `python3 -c "import secrets; print('COMPANY_NEWS_TOKEN_CEEVEE=' + secrets.token_urlsafe(32))" >> /opt/daytrader/.env`
+   `COMPANY_NEWS_TOKEN_<APP>` for each app, at least 24 characters. The app must hold the very same token. If the app
+   already has one in its own secret store, as CeeVee does, copy that one straight to the server and do not make a new
+   one. Never print it: pipe it from one place to the other, then check only its length and that a real call gets past 401.
 2. Give the app a `[company_news.apps.<app>]` table with `monthly_usd` in `config.toml`, and restart the service.
 3. Let this one path past the Google sign-in: `--skip-auth-route=POST=^/api/v1/company-news$` in oauth2-proxy.
 
