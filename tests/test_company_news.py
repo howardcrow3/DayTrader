@@ -2,6 +2,7 @@
 import asyncio
 import datetime as dt
 import json
+import re
 import logging
 import time
 import uuid
@@ -308,6 +309,26 @@ def test_waiting_lookups_count_towards_the_limit(tmp_path):
         model.gate.set()
         await s.drain()
     asyncio.run(go())
+
+
+def test_each_lookups_cost_is_its_own_and_they_add_up_to_the_month(tmp_path, caplog):
+    class Staggered(Model):         # the second lookup sets money aside while the first one gets its change back
+        async def ask(self, kind, payload):
+            await asyncio.sleep(0.01 * (1 + len(self.asked) % 3))
+            return await super().ask(kind, payload)
+
+    async def go():
+        s = service(tmp_path, Net(), Staggered(), {"at_a_time": 3})
+        for _ in range(5):
+            s.ask("ceevee", body())
+            await asyncio.sleep(0.007)
+        await s.drain()
+        return s.usage("ceevee")
+    with caplog.at_level("INFO", "dashboard.company_news"):
+        used = asyncio.run(go())
+    each = [float(m) for m in re.findall(r"seconds=\d+ cost=\$(-?[\d.]+)", caplog.text)]
+    assert each == [0.03] * 5                                   # two searches and two questions
+    assert used["cost"] == pytest.approx(0.15) and used["searches"] == 10
 
 
 def test_a_slow_lookup_stops(tmp_path):
@@ -675,6 +696,18 @@ def test_a_failure_on_the_second_try_still_counts_the_first(monkeypatch):
     with pytest.raises(cn.Unavailable) as e:
         asyncio.run(m.ask("judge", {"articles": []}))
     assert e.value.cost > 0
+
+
+def test_a_call_that_times_out_counts_as_its_full_cost():
+    import httpx2
+    m = cn.Model({})
+
+    def slow(request):
+        raise httpx2.ReadTimeout("too slow")
+    m.transport = httpx2.MockTransport(slow)
+    with pytest.raises(cn.Unavailable) as e:
+        asyncio.run(m.ask("judge", {"articles": []}))
+    assert e.value.cost == m.most_usd()             # Amazon may have charged for it, so the limit must not assume it was free
 
 
 def test_a_model_with_no_known_price_is_refused():

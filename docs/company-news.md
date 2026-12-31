@@ -70,5 +70,6 @@ Two runs on 31 December 2026, with every story read by hand:
 | Second (e5889a1) | 29 of 30 | 28 | 122 | 0 | $0.41 |
 
 Between the runs the lookup learned to tell each event once and to leave out price lists, recipes and sales. The second run still
-showed stories in German and Japanese, and a TV station's description of itself as a summary. Both were fixed afterwards, along with a
-second try when the model's answer cannot be used, so those three changes have tests but have not run on real employers.
+showed stories in German and Japanese, and a TV station's description of itself as a summary. Both were fixed in 8c32579, and a third
+run there on Notion, Nike, John Deere, Duolingo and Mayo Clinic gave 25 stories, all in English and none about the wrong company, for
+$0.07. A second try when the model's answer cannot be used was added too; no run has needed it yet.

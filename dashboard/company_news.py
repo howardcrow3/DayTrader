@@ -53,6 +53,10 @@ _quiet: contextvars.ContextVar[bool] = contextvars.ContextVar("company_news_quie
 logging.getLogger("httpx").addFilter(lambda record: not _quiet.get())
 
 
+# What the lookup running here has cost so far. The month's total also moves with every other lookup running, so it can't tell.
+_bill: contextvars.ContextVar[list[float] | None] = contextvars.ContextVar("company_news_bill", default=None)
+
+
 class Unavailable(Exception):
     """Something the lookup needs is down. `cost` is what was spent finding out."""
 
@@ -244,6 +248,9 @@ class Model:
             log.warning("company news: the model did not answer (%s)", e.status_code)
             log.debug("%s", e)
             raise Unavailable("the summary model is not answering") from None
+        except anthropic.APITimeoutError:
+            log.warning("company news: the model took too long in %s", kind)
+            raise Unavailable("the summary model is not answering", self.most_usd()) from None      # it may have been charged, both times
         except (anthropic.AnthropicError, RuntimeError, ImportError) as e:      # RuntimeError: no AWS credentials at all
             log.warning("company news: the model could not be called (%s)", type(e).__name__)
             raise Unavailable("the summary model cannot be reached: check boto3 and the server's AWS role") from None
@@ -573,6 +580,8 @@ class Service:
 
     def spend(self, app: str, lookups: int = 0, searches: int = 0, cost: float = 0.0) -> None:
         # Runs on the event loop with no pause between reading and writing, so two lookups cannot lose each other's count.
+        if (bill := _bill.get()) is not None:
+            bill.append(cost)
         months, now = self.store.get("company_news_usage", {}), self.usage(app)
         months.setdefault(self._month(), {})[app] = {"lookups": now["lookups"] + lookups, "searches": now["searches"] + searches, "cost": round(now["cost"] + cost, 6)}
         self.store.put("company_news_usage", dict(sorted(months.items())[-13:]))
@@ -633,9 +642,10 @@ class Service:
 
     async def _run(self, app: str, job: Job) -> None:
         _quiet.set(True)
+        _bill.set(bill := [])
         code, answer = _failed("the lookup failed")
         async with self.running:
-            began, before = time.monotonic(), self.usage(app)
+            began = time.monotonic()
             try:
                 async with asyncio.timeout(self.stop_seconds):
                     code, answer = 200, await Lookup(job.req, self, app).run()
@@ -650,8 +660,9 @@ class Service:
                 job.code, job.answer, job.expires = code, answer, time.time() + KEEP_SECONDS
                 asyncio.get_running_loop().call_later(KEEP_SECONDS, self.forget, job.key)
         after = self.usage(app)
-        log.info("company news: app=%s code=%s stories=%s seconds=%.0f month: lookups=%d searches=%d cost=$%.2f (+$%.3f)", app, code,
-                 len(answer.get("stories", [])), time.monotonic() - began, after["lookups"], after["searches"], after["cost"], after["cost"] - before["cost"])
+        log.info("company news: app=%s code=%s stories=%s seconds=%.0f cost=$%.3f month, with what is set aside for lookups still running: "
+                 "lookups=%d searches=%d cost=$%.2f", app, code,
+                 len(answer.get("stories", [])), time.monotonic() - began, sum(bill), after["lookups"], after["searches"], after["cost"])
 
     async def drain(self) -> None:
         """Wait for every lookup that has started."""
