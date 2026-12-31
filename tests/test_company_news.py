@@ -97,7 +97,7 @@ class Model:
         out = []
         for g in payload["groups"]:
             a = g["articles"][0]
-            out.append({"group": g["group"], "articles": [x["n"] for x in g["articles"]], "headline": a["title"], "summary": a["text"] or a["title"],
+            out.append({"articles": [x["n"] for x in g["articles"]], "headline": a["title"], "summary": a["text"] or a["title"],
                         "kind": "growth", "usefulness": 3, **self.story})
         return {"stories": out}, 0.01
 
@@ -436,6 +436,47 @@ def test_order_is_usefulness_then_newest_and_max_stories_holds(tmp_path):
             return data, cost
     _, out = run(tmp_path, net, Prefers())
     assert "raises" in out["stories"][0]["headline"]
+
+
+def test_one_event_told_in_two_groups_becomes_one_story(tmp_path):
+    class Merges(Model):
+        async def ask(self, kind, payload):
+            data, cost = await super().ask(kind, payload)
+            if kind == "write":
+                every = [a["n"] for g in payload["groups"] for a in g["articles"]]
+                data["stories"] = [{**data["stories"][0], "articles": every}, *data["stories"]]
+            return data, cost
+    _, out = run(tmp_path, Net(), Merges())
+    assert len(out["stories"]) == 1                             # an article tells one story, never two
+    assert {httpx.URL(s["url"]).host for s in out["stories"][0]["sources"]} == {"orbitlabs.com", "denverpost.com", "techwire.com"}
+
+
+def test_a_story_that_would_not_help_is_left_out(tmp_path):
+    model = Model()
+    model.story = {"usefulness": 1}
+    code, out = run(tmp_path, Net(), model)
+    assert code == 200 and out["stories"] == [] and out["note"] == "none_found"
+
+
+def test_headlines_lose_the_outlets_name_dates_and_button_words(tmp_path):
+    net, model = Net(), Model()
+    net.results = [hit("Orbit Labs raises $12 million from Vega Capital - Tech Wire", "https://techwire.com/raise", 60, "It raised $12 million.",
+                       profile={"name": "Tech Wire"})]
+    net.pages["orbitlabs.com/press"] = f"""<html><body><time datetime="{day(30)}">x</time>
+        <a href="/press/denver-office">Nov 12, 2026, 12:01 ET</a><time datetime="{day(40)}">x</time>
+        <a href="/press/antenna">Nov 02, 2026 Orbit Labs ships its first antenna Read article</a></body></html>"""
+    for page, title in (("denver-office", "Orbit Labs opens Denver office | Orbit Labs"), ("antenna", "Newsroom")):
+        net.pages[f"orbitlabs.com/press/{page}"] = f"<html><head><title>{title}</title></head><body><p>Orbit Labs has some news to tell everyone here.</p></body></html>"
+    _, out = run(tmp_path, net, model)
+    assert {x["title"] for s in out["stories"] for x in s["sources"]} == {
+        "Orbit Labs raises $12 million from Vega Capital", "Orbit Labs opens Denver office", "Orbit Labs ships its first antenna"}
+
+
+def test_initials_of_a_name_in_the_article_are_not_an_invented_name():
+    source = "The Federal Trade Commission and the Department of Justice sued Orbit Labs."
+    assert cn.supported("The FTC and the DOJ sued Orbit Labs.", source)
+    assert not cn.supported("The SEC sued Orbit Labs.", source)
+    assert not cn.supported("The TCS sued Orbit Labs.", source)
 
 
 def test_company_names_are_not_logged_or_stored(tmp_path, caplog):

@@ -207,6 +207,26 @@ def plain(text: str) -> str:
     return squash(htmllib.unescape(re.sub(r"<[^>]{0,500}>", " ", text or "")))
 
 
+_CLOCK = re.compile(r"\s*,?\s*\d{1,2}:\d\d(?:\s*[ap]\.?m\.?)?(?:\s+(?:[ECMP][SD]?T|GMT|UTC)\b)?", re.I)
+_BUTTON = re.compile(r"\s+(?:read (?:the )?(?:article|more|story|post)|learn more|continue reading)\W*$", re.I)
+
+
+def headline(text: str, outlet: str = "") -> str:
+    """A headline without what surrounds it on the page: a date in front, a button behind, the outlet's own name at the end."""
+    text = squash(text)
+    if m := DATE.match(text):
+        text = text[m.end():]
+        if clock := _CLOCK.match(text):
+            text = text[clock.end():]
+        text = text.lstrip(" ,:|•·–—-")
+    text = _BUTTON.sub("", text)
+    own = re.sub(r"\W", "", outlet.lower())
+    m = re.match(r"(.+)(?:\s[|–—·-]\s|\sby\s)(.+)$", text, re.I)
+    if m and own and re.sub(r"\W", "", m[2].lower()) == own and len(m[1].split()) >= 3:
+        text = m[1].rstrip()
+    return text
+
+
 def article(html: str) -> dict:
     """The date an article page gives itself, its headline and the start of its text."""
     r = read(html)

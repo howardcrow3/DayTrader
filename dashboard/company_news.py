@@ -142,12 +142,15 @@ JUDGE = (
     "given you cannot check what the company does, so be stricter: keep articles only when they all clearly describe one and the same company. "
     "Set `several_companies` to true when the articles show that the name belongs to more than one company and nothing given tells you which is meant. " + UNTRUSTED)
 WRITE = (
-    "You write short news summaries for someone preparing for a job interview at a company. You get groups of numbered articles; each group should "
-    "be one story. For each group write: `headline`, plain and in sentence case, at most 12 words; `summary`, two plain sentences and at most 50 words, saying what happened "
+    "You write short news summaries for someone preparing for a job interview at a company. You get groups of numbered articles. "
+    "The groups were made by a rough word match, so several of them often tell the same event. Write one story for each separate event and never two "
+    "about the same one: a funding round, a lawsuit, an incident or a product launch is one story however many groups and angles cover it. "
+    "Always write in English. For each story write: `headline`, plain and in sentence case, at most 12 words; `summary`, two plain sentences and at most 50 words, saying what happened "
     "and what it means for the company as a place to work, if the articles say so; `kind`; `usefulness` from 1 to 5, how much it helps to know "
-    "this in an interview (5 for a big launch, a new leader, layoffs, an acquisition or a funding round; 1 for routine notices); and `articles`, "
-    "the numbers of the articles you used. If a group mixes separate events, write about the most useful one and list only its articles. "
-    "Leave out a group that is only share price talk, a list or an advert. Use only what the articles state: every number and every name must be "
+    "this in an interview (5 for a big launch, a new leader, layoffs, an acquisition or a funding round; 1 when it would not help at all); and `articles`, "
+    "the numbers of the articles about that event, from every group that tells it. If one group mixes separate events, write a story for each useful one. "
+    "Leave out whatever is not news about the company: share price talk, lists, adverts, sales and shopping deals, price guides, product reviews, "
+    "comparisons written by competitors, how-to articles, recipes, directory entries and events from years ago. Use only what the articles state: every number and every name must be "
     "written in them the same way. Do not add causes, opinions or advice, and do not write for investors. " + UNTRUSTED)
 
 
@@ -159,7 +162,7 @@ _NUMBERS = {"type": "array", "items": {"type": "integer"}}
 SCHEMAS = {
     "judge": _object(keep=_NUMBERS, several_companies={"type": "boolean"}),
     "write": _object(stories={"type": "array", "items": _object(
-        group={"type": "integer"}, articles=_NUMBERS, headline={"type": "string"}, summary={"type": "string"},
+        articles=_NUMBERS, headline={"type": "string"}, summary={"type": "string"},
         kind={"type": "string", "enum": list(KINDS)}, usefulness={"type": "integer", "enum": [1, 2, 3, 4, 5]})}),
 }
 # Dollars per million tokens in and out, on Bedrock: Anthropic's price plus the tenth that a US profile adds (checked Dec 2026).
@@ -218,7 +221,7 @@ class Model:
         u = r.usage
         cost = ((u.input_tokens + 1.25 * (u.cache_creation_input_tokens or 0) + 0.1 * (u.cache_read_input_tokens or 0)) * inp + u.output_tokens * out) / 1e6
         if r.stop_reason != "end_turn":
-            log.warning("company news: the model stopped early (%s)", r.stop_reason)
+            log.warning("company news: the model stopped early in %s (%s, %s tokens in, %s out)", kind, r.stop_reason, u.input_tokens, u.output_tokens)
             raise Unavailable("the summary model gave no usable answer", cost)
         try:
             return json.loads(next(b.text for b in r.content if b.type == "text")), cost
@@ -246,6 +249,17 @@ def _names(text: str) -> set[str]:
     return set(flat(re.sub(r"['’]s\b", "", text)).split())
 
 
+def _initials(word: str, source: str) -> bool:
+    """FTC, when the source writes out Federal Trade Commission."""
+    if not re.fullmatch(r"[A-Z]{3,6}", word):
+        return False
+    for run in re.findall(r"\b[A-Z][\w&-]*(?:\s+(?:(?:of|for|and)\s+)?[A-Z][\w&-]*)+", source):
+        words = run.split()
+        if word in "".join(w[0] for w in words).upper() or word in "".join(w[0] for w in words if w[0].isupper()):
+            return True
+    return False
+
+
 def supported(text: str, source: str) -> bool:
     """True when every number and every capitalised word is in the source, and no web address was slipped in."""
     if re.search(r"https?:|www\.", text, re.I) or not text.strip():
@@ -258,7 +272,7 @@ def supported(text: str, source: str) -> bool:
             w = word.casefold()
             if w in NUMBER_WORDS and w not in words and NUMBER_WORDS[w] not in numbers:
                 return False
-            if word[0].isupper() and w not in words and w not in TITLES and not (i == 0 and w in OPENERS):
+            if word[0].isupper() and w not in words and w not in TITLES and not (i == 0 and w in OPENERS) and not _initials(word, source):
                 return False
     return True
 
@@ -329,8 +343,11 @@ class Lookup:
         date = own["date"] or a["date"]
         if not self.in_range(date):
             return None
-        title = a["title"] if len(a["title"].split()) <= 20 else own["title"] or a["title"][:160]
-        return {"title": title, "url": a["url"], "date": date, "text": own["text"] or a["text"], "outlet": short_name(self.req["name"]),
+        outlet = short_name(self.req["name"])
+        title = site.headline(a["title"], outlet)
+        if not 3 <= len(title.split()) <= 20:       # the link held only a date, or the whole teaser
+            title = site.headline(own["title"], outlet) or title[:160] or a["title"][:160]
+        return {"title": title, "url": a["url"], "date": date, "text": own["text"] or a["text"], "outlet": outlet,
                 "from": "press_page", "works": True}
 
     # Brave
@@ -368,8 +385,8 @@ class Lookup:
             text = site.squash(" ".join(site.plain(str(t)) for t in [x.get("description") or "", *(x.get("extra_snippets") or [])]))[:1500]
             if title and mentions(f"{title} {text}", self.names):
                 host = str((x.get("meta_url") or {}).get("hostname") or httpx.URL(url).host).removeprefix("www.")
-                out.append({"title": title, "url": url, "date": date, "text": text, "outlet": site.squash(str((x.get("profile") or {}).get("name") or host))[:80],
-                            "from": "search"})
+                outlet = site.squash(str((x.get("profile") or {}).get("name") or host))[:80]
+                out.append({"title": site.headline(title, outlet), "url": url, "date": date, "text": text, "outlet": outlet, "from": "search"})
         return out
 
     async def searches(self) -> tuple[bool, list[dict]]:
@@ -428,13 +445,11 @@ class Lookup:
         said = await self.service.ask_model(self.app, "write", {"company": self.company(), "groups": [
             {"group": i, "articles": [{"n": a["n"], "title": a["title"], "outlet": a["outlet"], "date": a["date"], "text": a["text"][:700]} for a in g]}
             for i, g in enumerate(groups)]})
-        out, done = [], set()
+        out, left = [], {a["n"]: a for g in groups for a in g}
         for s in said["stories"]:
-            if s["group"] in done or not 0 <= s["group"] < len(groups):
-                continue
-            done.add(s["group"])
-            g = groups[s["group"]]
-            out.append(self.story(s, [a for a in g if a["n"] in s["articles"]] or g[:1]))
+            used = [left.pop(k) for k in sorted(set(s["articles"])) if k in left]       # an article tells one story, never two
+            if used and s["usefulness"] > 1:
+                out.append(self.story(s, used))
         out.sort(key=lambda s: s["date"], reverse=True)
         out.sort(key=lambda s: -s["usefulness"])
         out = await self.with_links(out[: self.req["max_stories"] + 4])
@@ -445,10 +460,12 @@ class Lookup:
         source = " ".join([self.req["name"], self.req["website"] or ""] + [f"{a['title']} {a['text'][:700]} {a['outlet']} {a['date']} "
                           + dt.date.fromisoformat(a["date"]).strftime("%B %Y") for a in used])
         headline, summary = site.squash(s["headline"]).rstrip("."), trim(s["summary"])
+        useful = s["usefulness"]
         if not supported(headline, source) or not supported(summary, source):
+            useful -= 1         # rougher to read, so it comes after its equals
             headline, summary = used[0]["title"], trim(used[0]["text"] or used[0]["title"])
         return {"headline": headline[:200], "summary": summary, "date": min(a["date"] for a in used), "kind": s["kind"] if s["kind"] in KINDS else "other",
-                "usefulness": s["usefulness"], "used": used[:4]}
+                "usefulness": useful, "used": used[:4]}
 
     async def works(self, url: str) -> bool:
         """Does the link open? A site that turns programs away still opens for a person."""
