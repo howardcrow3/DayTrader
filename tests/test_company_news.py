@@ -583,14 +583,14 @@ def test_feed_is_read():
 
 # --- the model call --------------------------------------------------------------------------------
 
-def bedrock(status, answer):
-    """A Model whose calls go through the real SDK to a stand-in Bedrock."""
+def bedrock(status, *answers):
+    """A Model whose calls go through the real SDK to a stand-in Bedrock. The last answer repeats."""
     import httpx2
     seen = []
 
     def handler(request):
         seen.append(request)
-        return httpx2.Response(status, json=answer)
+        return httpx2.Response(status, json=answers[min(len(seen), len(answers)) - 1])
     m = cn.Model({})
     m.transport = httpx2.MockTransport(handler)
     return m, seen
@@ -621,8 +621,32 @@ def test_a_role_without_permission_says_so():
         asyncio.run(m.ask("judge", {"articles": []}))
 
 
-def test_an_answer_cut_short_is_not_used_but_is_paid_for():
+def test_an_answer_cut_short_is_asked_for_once_more_with_less_thought():
+    for bad in (message(stop="max_tokens"), message(text='{"keep": [1')):
+        m, seen = bedrock(200, bad, message(text='{"keep": [3], "several_companies": false}'))
+        data, cost = asyncio.run(m.ask("judge", {"articles": []}))
+        assert data["keep"] == [3] and cost == pytest.approx(2 * (1000 * 0.11 + 100 * 0.55) / 1e6)       # both are paid for
+        assert [json.loads(r.content)["output_config"]["effort"] for r in seen] == ["high", "medium"]
+
+
+def test_two_unusable_answers_are_not_used_but_are_paid_for():
+    m, seen = bedrock(200, message(stop="max_tokens"))
+    with pytest.raises(cn.Unavailable) as e:
+        asyncio.run(m.ask("judge", {"articles": []}))
+    assert len(seen) == 2 and e.value.cost == pytest.approx(2 * (1000 * 0.11 + 100 * 0.55) / 1e6)
+    inp, out = cn.PRICES[m.name]
+    assert m.most_usd() >= 2 * cn.MAX_OUTPUT * out / 1e6           # the limit sets aside enough for both
+
+
+def test_a_failure_on_the_second_try_still_counts_the_first(monkeypatch):
     m, _ = bedrock(200, message(stop="max_tokens"))
+    once = m._once
+
+    async def second_is_down(kind, text, effort):
+        if effort == "medium":
+            raise cn.Unavailable("the summary model is not answering")
+        return await once(kind, text, effort)
+    monkeypatch.setattr(m, "_once", second_is_down)
     with pytest.raises(cn.Unavailable) as e:
         asyncio.run(m.ask("judge", {"articles": []}))
     assert e.value.cost > 0

@@ -182,9 +182,9 @@ class Model:
         self.transport = self._client = None
 
     def most_usd(self) -> float:
-        """The most one question can cost."""
+        """The most one question can cost, asked twice."""
         inp, out = PRICES[self.name]
-        return (MAX_PROMPT / 2.5 * inp + MAX_OUTPUT * out) / 1e6
+        return 2 * (MAX_PROMPT / 2.5 * inp + MAX_OUTPUT * out) / 1e6
 
     def client(self):
         import anthropic
@@ -196,15 +196,30 @@ class Model:
         return self._client
 
     async def ask(self, kind: str, payload: dict) -> tuple[dict, float]:
-        import anthropic
-
+        """The answer and its cost. An answer now and then comes back cut short or unreadable, so it is asked for once
+        more with less thought, which also makes it shorter."""
         rows = payload.get("articles") or payload.get("groups") or []
         while len(text := json.dumps(payload, ensure_ascii=False)) > MAX_PROMPT and rows:
             rows.pop()
+        spent = 0.0
+        for effort in (self.effort[kind], "medium" if self.effort[kind] != "medium" else "low"):
+            try:
+                data, cost = await self._once(kind, text, effort)
+            except Unavailable as e:
+                raise Unavailable(str(e), spent + e.cost) from None
+            spent += cost
+            if data is not None:
+                return data, spent
+        raise Unavailable("the summary model gave no usable answer", spent)
+
+    async def _once(self, kind: str, text: str, effort: str) -> tuple[dict | None, float]:
+        """One call. None in place of the answer when it cannot be used."""
+        import anthropic
+
         try:
             r = await self.client().messages.create(
                 model=self.name, max_tokens=MAX_OUTPUT, system=JUDGE if kind == "judge" else WRITE,
-                output_config={"effort": self.effort[kind], "format": {"type": "json_schema", "schema": SCHEMAS[kind]}},
+                output_config={"effort": effort, "format": {"type": "json_schema", "schema": SCHEMAS[kind]}},
                 messages=[{"role": "user", "content": text}])
         except (anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.NotFoundError) as e:
             log.error("company news: Bedrock refused %s in %s (%s)", self.name, self.region, e.status_code)
@@ -222,11 +237,12 @@ class Model:
         cost = ((u.input_tokens + 1.25 * (u.cache_creation_input_tokens or 0) + 0.1 * (u.cache_read_input_tokens or 0)) * inp + u.output_tokens * out) / 1e6
         if r.stop_reason != "end_turn":
             log.warning("company news: the model stopped early in %s (%s, %s tokens in, %s out)", kind, r.stop_reason, u.input_tokens, u.output_tokens)
-            raise Unavailable("the summary model gave no usable answer", cost)
+            return None, cost
         try:
             return json.loads(next(b.text for b in r.content if b.type == "text")), cost
         except (ValueError, StopIteration):
-            raise Unavailable("the summary model gave no usable answer", cost) from None
+            log.warning("company news: the model's answer in %s could not be read (%s tokens out)", kind, u.output_tokens)
+            return None, cost
 
 
 # --- checking what the model wrote ------------------------------------------------------------------
