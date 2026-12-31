@@ -1,0 +1,45 @@
+# Company news lookup
+
+`POST /api/v1/company-news` gives another app up to five grouped news stories about one company. CeeVee uses it first.
+The code is `dashboard/company_news.py` (the lookup, limits and endpoint), `dashboard/company_site.py` (reading a company's
+site) and `dashboard/safefetch.py` (fetching addresses that came from outside).
+
+```json
+{"request_id": "a random UUID, new for each lookup", "name": "Orbit Labs", "website": "https://orbitlabs.com/", "months": 12, "max_stories": 5}
+```
+
+Send the app's token in `X-API-Key`. `website`, `months` and `max_stories` may be left out. Any other field is refused.
+The first call answers `202` with `{"status": "working", "retry_after": 5}`; send the same request again until it answers `200`.
+
+| Code | Meaning |
+| --- | --- |
+| 200 | `status`, `as_of`, `company`, `stories` and `note` (`""`, `none_found`, `not_sure_which_company`, `press_page_only` or `search_only`) |
+| 202 | Still working |
+| 400 | A field is missing, too long or unknown; or the `request_id` was used for a different lookup, or its result is already deleted |
+| 401 | Wrong or missing token |
+| 429 | The app's monthly limit is used up; `retry_after` says when it resets. Shortly before that, 120 seconds while running lookups finish |
+| 503 | The lookup is off, or it failed. To try a failed lookup again, send a **new** `request_id`: a used one never starts a second lookup |
+
+## Turning it on
+
+1. In `/opt/daytrader/.env`: `BRAVE_API_KEY`, `ANTHROPIC_API_KEY` (already there for story summaries), and one
+   `COMPANY_NEWS_TOKEN_<APP>` for each app, at least 24 characters. Make one on the server without showing it:
+   `python3 -c "import secrets; print('COMPANY_NEWS_TOKEN_CEEVEE=' + secrets.token_urlsafe(32))" >> /opt/daytrader/.env`
+2. Give the app a `[company_news.apps.<app>]` table with `monthly_usd` in `config.toml`, and restart the service.
+3. Let this one path past the Google sign-in: `--skip-auth-route=POST=^/api/v1/company-news$` in oauth2-proxy.
+
+Until step 1 is done the endpoint answers 503 and spends nothing. To turn it off, take the token out and restart.
+
+## Rules it keeps
+
+- **Nothing is reused.** Every lookup runs its own searches. The result is kept in memory only, for the request that asked, and deleted an
+  hour after it is ready. A restart loses it sooner. What is stored: hashed request ids for 90 days, and each app's monthly
+  number of lookups, searches and dollars (`company_news_usage`).
+- **Limits.** The most a lookup could cost is set aside before it starts, so an app stops slightly under its limit and never passes it.
+- **Brave.** At most two searches a lookup. Any result with a `robots_decision` is left out.
+- **Summaries.** Every number and name must be in the story's articles. When one is not, the story shows the article's own headline and words.
+- **Logs** hold the app, the outcome and the counts, never a company's name.
+
+## Trying it on real employers
+
+`python -m scripts.try_company_news --env /opt/daytrader/.env --out trial.md` looks up 30 employers and writes every story down to be read.

@@ -141,6 +141,7 @@ States is left out because most market headlines are about it.
 | `GET /api/world?hours=72` | map events from the last N hours, with layer names and per-source errors |
 | `GET /api/health` | job freshness, host reachability, server memory, swap and disk |
 | `POST /api/intel/refresh/{job}` | run one gauge job now |
+| `POST /api/v1/company-news` | grouped news about one company, for other apps with their own token (`docs/company-news.md`) |
 
 ## Data notes
 

@@ -646,3 +646,15 @@ window_minutes = 15
 min_wallets = 3
 min_cash = 1000               # ignore buys under this many dollars
 keep_hours = 48
+
+# Company news lookup for other apps (docs/company-news.md). Off until BRAVE_API_KEY and an app's own
+# COMPANY_NEWS_TOKEN_<APP> are in .env.
+[company_news]
+model = "claude-opus-5-6"      # must be listed in PRICES in dashboard/company_news.py, so its cost can be counted
+effort = "low"
+at_a_time = 2
+stop_seconds = 90
+
+# One table per app. monthly_usd counts searches and summaries; at the limit the app gets a 429 until the 1st (UTC).
+[company_news.apps.ceevee]
+monthly_usd = 25
