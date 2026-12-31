@@ -55,9 +55,20 @@ Until step 1 is done the endpoint answers 503 and spends nothing. To turn it off
   number of lookups, searches and dollars (`company_news_usage`).
 - **Limits.** The most a lookup could cost is set aside before it starts, so an app stops slightly under its limit and never passes it.
 - **Brave.** At most two searches a lookup. Any result with a `robots_decision` is left out.
-- **Summaries.** Every number and name must be in the story's articles. When one is not, the story shows the article's own headline and words.
+- **Summaries.** Every number and name must be in the story's articles. When one is not, the story shows the article's own headline and words. Articles in other languages are left out, because this check cannot read them.
 - **Logs** hold the app, the outcome and the counts, never a company's name.
 
 ## Trying it on real employers
 
 `python -m scripts.try_company_news --env /opt/daytrader/.env --out trial.md` looks up 30 employers and writes every story down to be read.
+
+Two runs on 31 December 2026, with every story read by hand:
+
+| Run | Employers with a story | Employers with useful news | Stories | About the wrong company | Cost |
+|---|---|---|---|---|---|
+| First (6815792) | 29 of 30 | 27 | 139 | 0 | $0.43 |
+| Second (e5889a1) | 29 of 30 | 28 | 122 | 0 | $0.41 |
+
+Between the runs the lookup learned to tell each event once and to leave out price lists, recipes and sales. The second run still
+showed stories in German and Japanese, and a TV station's description of itself as a summary. Both were fixed afterwards, along with a
+second try when the model's answer cannot be used, so those three changes have tests but have not run on real employers.

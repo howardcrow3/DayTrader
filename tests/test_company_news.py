@@ -479,6 +479,31 @@ def test_initials_of_a_name_in_the_article_are_not_an_invented_name():
     assert not cn.supported("The TCS sued Orbit Labs.", source)
 
 
+def test_articles_in_another_language_are_left_out(tmp_path):
+    net, model = Net(), Model()
+    net.results += [
+        hit("Orbit Labs: Neue Antenne kommt am 11. Januar", "https://other.com/de", 5, "Orbit Labs stellt die neue Antenne am 11. Januar in Mainz vor. Wie sie aussehen soll und was sich ändert."),
+        hit("Orbit Labsの委託先への不正アクセス", "https://other.com/ja", 5, "Orbit Labs は12月23日、クラウドサービスの委託先が不正アクセスを受けたと発表した。"),
+        hit("Orbit Labs names Zoë Müller CEO", "https://other.com/en", 5, "")]
+    run(tmp_path, net, model)
+    judged = [a["title"] for k, p in model.asked if k == "judge" for a in p["articles"]]
+    assert "Orbit Labs names Zoë Müller CEO" in judged and len(judged) == 3
+
+
+def test_a_websites_own_blurb_is_never_the_summary(tmp_path):
+    net, model = Net(), Model()
+    model.story = {"summary": "Orbit Labs hired Priya Raman."}         # does not hold up, so the article speaks for itself
+    blurb = "Channel 2 brings you local news, weather and notices of events in the community."
+    net.pages["orbitlabs.com/press"] = "<html></html>"
+    net.results = [hit("Orbit Labs recalls 100 workers to Denver plant", "https://techwire.com/a", 9, blurb),
+                   hit("Orbit Labs recalls about 100 workers to Denver plant", "https://denverpost.com/b", 9, "Orbit Labs is calling 100 workers back to Denver.")]
+    _, out = run(tmp_path, net, model)
+    assert [s["summary"] for s in out["stories"]] == ["Orbit Labs is calling 100 workers back to Denver."]
+    net.results = net.results[:1]
+    _, out = run(tmp_path, net, model)
+    assert [s["summary"] for s in out["stories"]] == ["Orbit Labs recalls 100 workers to Denver plant"]
+
+
 def test_company_names_are_not_logged_or_stored(tmp_path, caplog):
     caplog.set_level(logging.DEBUG)
     run(tmp_path, Net(), Model())
