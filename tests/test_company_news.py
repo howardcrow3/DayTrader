@@ -124,6 +124,7 @@ def keys(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("COMPANY_NEWS_TOKEN_CEEVEE", TOKEN)
     monkeypatch.setenv("BRAVE_API_KEY", "brave-key-for-tests")
+    monkeypatch.setenv("COMPANY_NEWS_ANTHROPIC_KEY", "model-key-for-tests")
 
 
 @pytest.fixture
@@ -225,6 +226,33 @@ def test_off_is_503(world, monkeypatch):
     monkeypatch.setenv("BRAVE_API_KEY", "k")
     monkeypatch.delenv("COMPANY_NEWS_TOKEN_CEEVEE")
     assert world.ask(body()).status_code == 503
+
+
+@pytest.mark.parametrize("name", ["BRAVE_API_KEY", "COMPANY_NEWS_ANTHROPIC_KEY"])
+def test_a_missing_or_empty_key_is_named_and_nothing_is_spent(world, monkeypatch, name):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "the-dashboards-own-key")      # does not stand in for the lookup's key
+    monkeypatch.setenv(name, " ")
+    r = world.ask(body())
+    assert r.status_code == 503 and name in r.json()["detail"]
+    assert world.net.calls == [] and world.svc.usage("ceevee")["lookups"] == 0
+
+
+def test_the_model_uses_only_the_lookups_own_key(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "the-dashboards-own-key")
+    assert cn.Model({}).client().api_key == "model-key-for-tests"
+
+
+def test_a_refused_key_says_so(monkeypatch):
+    import anthropic
+    import httpx2
+    from types import SimpleNamespace as NS
+
+    async def create(**kw):
+        raise anthropic.AuthenticationError("no", response=httpx2.Response(401, request=httpx2.Request("POST", "https://x")), body=None)
+    m = cn.Model({})
+    m._client = NS(messages=NS(create=create))
+    with pytest.raises(cn.Unavailable, match="key was refused"):
+        asyncio.run(m.ask("judge", {"articles": []}))
 
 
 def test_summaries_down_is_503_and_so_is_everything_down(world):

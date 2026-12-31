@@ -2,7 +2,7 @@
 
     python -m scripts.try_company_news --env /opt/daytrader/.env --out trial.md [--only toast,ramp]
 
-Needs BRAVE_API_KEY and an Anthropic credential. Costs real money: at most $0.45 an employer, usually far less, and it stops
+Needs BRAVE_API_KEY and COMPANY_NEWS_ANTHROPIC_KEY. Costs real money: at most $0.45 an employer, usually far less, and it stops
 at $12. It keeps its own counts in memory, so it uses none of an app's monthly limit and needs no app token.
 Read every story afterwards: one about the wrong company is a failure, however good the rest are.
 """
@@ -46,6 +46,8 @@ async def main() -> None:
     if a.model:
         cfg["model"] = a.model
     service = company_news.Service(Store(":memory:"), cfg)
+    if missing := service.missing():
+        raise SystemExit(f"Nothing was tried. Missing or empty in {a.env or '.env'}: {', '.join(missing)}")
 
     began = time.monotonic()
 

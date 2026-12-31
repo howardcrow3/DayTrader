@@ -22,7 +22,8 @@ The first call answers `202` with `{"status": "working", "retry_after": 5}`; sen
 
 ## Turning it on
 
-1. In `/opt/daytrader/.env`: `BRAVE_API_KEY`, `ANTHROPIC_API_KEY` (already there for story summaries), and one
+1. In `/opt/daytrader/.env`: `BRAVE_API_KEY`, `COMPANY_NEWS_ANTHROPIC_KEY` (the lookup's own key; leave
+   `ANTHROPIC_API_KEY` alone, since filling it in also turns on the dashboard's written brief and story summaries), and one
    `COMPANY_NEWS_TOKEN_<APP>` for each app, at least 24 characters. The app must hold the very same token. If the app
    already has one in its own secret store, as CeeVee does, copy that one straight to the server and do not make a new
    one. Never print it: pipe it from one place to the other, then check only its length and that a real call gets past 401.

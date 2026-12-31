@@ -6,7 +6,9 @@ other companies of the same name, groups the rest and writes a short summary of 
 for an interview.
 
 The rules it keeps:
-- Off until BRAVE_API_KEY and an app's own COMPANY_NEWS_TOKEN_<APP> are in .env.
+- Off until BRAVE_API_KEY, COMPANY_NEWS_ANTHROPIC_KEY and an app's own COMPANY_NEWS_TOKEN_<APP> are in .env. The
+  model key is separate from ANTHROPIC_API_KEY because setting that one also turns on the dashboard's written brief
+  and story summaries.
 - Nothing is reused. A result lives in memory for an hour, for the request that asked for it, and is never
   written to disk. Only the used request ids (hashed) and each app's monthly counts are stored.
 - Each app has a monthly limit in dollars. The most a lookup could cost is set aside before it starts, so the
@@ -38,6 +40,7 @@ from . import company_site as site, safefetch, stories
 
 log = logging.getLogger("dashboard.company_news")
 
+MODEL_KEY = "COMPANY_NEWS_ANTHROPIC_KEY"
 BRAVE = "https://api.search.brave.com/res/v1/news/search"
 SEARCH_USD = 0.005          # Brave's Search plan: $5 per 1,000 requests (checked Dec 2026)
 KINDS = ("product", "growth", "money", "people", "layoffs", "legal", "other")
@@ -179,6 +182,13 @@ class Model:
         inp, out = PRICES[self.name]
         return (MAX_PROMPT / 2.5 * inp + MAX_OUTPUT * out) / 1e6
 
+    def client(self):
+        import anthropic
+
+        if self._client is None:
+            self._client = anthropic.AsyncAnthropic(api_key=os.environ.get(MODEL_KEY, "").strip(), timeout=40, max_retries=1)
+        return self._client
+
     async def ask(self, kind: str, payload: dict) -> tuple[dict, float]:
         import anthropic
 
@@ -186,24 +196,26 @@ class Model:
         while len(text := json.dumps(payload, ensure_ascii=False)) > MAX_PROMPT and rows:
             rows.pop()
         try:
-            self._client = self._client or anthropic.AsyncAnthropic(timeout=40, max_retries=1)
-            r = await self._client.messages.create(
+            r = await self.client().messages.create(
                 model=self.name, max_tokens=MAX_OUTPUT, system=JUDGE if kind == "judge" else WRITE,
                 output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": SCHEMAS[kind]}},
                 messages=[{"role": "user", "content": text}])
-        except (anthropic.AnthropicError, TypeError) as e:      # TypeError: no credential at all
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError):
+            log.error("company news: %s was refused: check it in .env", MODEL_KEY)
+            raise Unavailable("the Anthropic key was refused") from None
+        except (anthropic.AnthropicError, TypeError) as e:
             log.warning("company news: the model did not answer (%s)", type(e).__name__)
-            raise Unavailable("summaries") from None
+            raise Unavailable("the summary model is not answering") from None
         inp, out = PRICES[self.name]
         u = r.usage
         cost = ((u.input_tokens + 1.25 * (u.cache_creation_input_tokens or 0) + 0.1 * (u.cache_read_input_tokens or 0)) * inp + u.output_tokens * out) / 1e6
         if r.stop_reason != "end_turn":
             log.warning("company news: the model stopped early (%s)", r.stop_reason)
-            raise Unavailable("summaries", cost)
+            raise Unavailable("the summary model gave no usable answer", cost)
         try:
             return json.loads(next(b.text for b in r.content if b.type == "text")), cost
         except (ValueError, StopIteration):
-            raise Unavailable("summaries", cost) from None
+            raise Unavailable("the summary model gave no usable answer", cost) from None
 
 
 # --- checking what the model wrote ------------------------------------------------------------------
@@ -363,7 +375,7 @@ class Lookup:
         await self.home()
         (press_ok, press), (search_ok, found) = await asyncio.gather(self.press(), self.searches())
         if not press_ok and not search_ok:
-            raise Unavailable("search")
+            raise Unavailable("the search is not answering")
         own = {a["url"].rstrip("/") for a in press}
         found = list({a["url"]: a for a in reversed(found) if a["url"].rstrip("/") not in own}.values())[::-1][:80]
         several = False
@@ -377,7 +389,7 @@ class Lookup:
         articles = press + found
         told = await self.tell(articles) if articles else []
         if not told and not search_ok:
-            raise Unavailable("search")         # half the places were not looked in, so "no news" would be a guess
+            raise Unavailable("the search is not answering")         # half the places were not looked in, so "no news" would be a guess
         note = ("not_sure_which_company" if several and not articles else "none_found") if not told else \
             "" if press_ok and search_ok else "press_page_only" if press_ok else "search_only"
         return {"status": "ready", "as_of": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -484,8 +496,9 @@ class Service:
     def app_for(self, token: str) -> str | None:
         return next((app for app, t in self.tokens().items() if hmac.compare_digest(t.encode(), token.encode())), None)
 
-    def on(self) -> bool:
-        return bool(self.model and self.tokens() and os.environ.get("BRAVE_API_KEY"))
+    def missing(self) -> list[str]:
+        """The settings the lookup cannot run without that are absent or empty, by name."""
+        return [k for k in ("BRAVE_API_KEY", MODEL_KEY) if not os.environ.get(k, "").strip()] + ([] if self.model else ["a model with a known price"])
 
     # money
     @property
@@ -569,7 +582,7 @@ class Service:
                 async with asyncio.timeout(self.stop_seconds):
                     code, answer = 200, await Lookup(job.req, self, app).run()
             except Unavailable as e:
-                code, answer = _failed(f"{e} is not answering")
+                code, answer = _failed(str(e))
             except TimeoutError:
                 code, answer = _failed("the lookup took too long")
             except Exception as e:  # noqa: BLE001 - the message could hold the company's name, so only its type is logged
@@ -603,8 +616,9 @@ def build_router(service: Service) -> APIRouter:
         app = service.app_for(request.headers.get("x-api-key", ""))
         if not app:
             return reply(401, {"detail": "missing or wrong token"})
-        if not service.on():
-            return reply(*_failed("the lookup is off", 3600))
+        if missing := service.missing():
+            log.error("company news is off: not set in .env: %s", ", ".join(missing))
+            return reply(*_failed(f"the lookup is off: the server is missing {', '.join(missing)}", 3600))
         raw = b""
         async for chunk in request.stream():
             raw += chunk
