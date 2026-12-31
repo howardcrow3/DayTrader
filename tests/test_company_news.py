@@ -124,7 +124,9 @@ def keys(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("COMPANY_NEWS_TOKEN_CEEVEE", TOKEN)
     monkeypatch.setenv("BRAVE_API_KEY", "brave-key-for-tests")
-    monkeypatch.setenv("COMPANY_NEWS_ANTHROPIC_KEY", "model-key-for-tests")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIDEXAMPLE")            # on the server the instance role gives these
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "aws-secret-for-tests")
+    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
 
 
 @pytest.fixture
@@ -228,31 +230,11 @@ def test_off_is_503(world, monkeypatch):
     assert world.ask(body()).status_code == 503
 
 
-@pytest.mark.parametrize("name", ["BRAVE_API_KEY", "COMPANY_NEWS_ANTHROPIC_KEY"])
-def test_a_missing_or_empty_key_is_named_and_nothing_is_spent(world, monkeypatch, name):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "the-dashboards-own-key")      # does not stand in for the lookup's key
-    monkeypatch.setenv(name, " ")
+def test_a_missing_or_empty_key_is_named_and_nothing_is_spent(world, monkeypatch):
+    monkeypatch.setenv("BRAVE_API_KEY", " ")
     r = world.ask(body())
-    assert r.status_code == 503 and name in r.json()["detail"]
+    assert r.status_code == 503 and "BRAVE_API_KEY" in r.json()["detail"]
     assert world.net.calls == [] and world.svc.usage("ceevee")["lookups"] == 0
-
-
-def test_the_model_uses_only_the_lookups_own_key(monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "the-dashboards-own-key")
-    assert cn.Model({}).client().api_key == "model-key-for-tests"
-
-
-def test_a_refused_key_says_so(monkeypatch):
-    import anthropic
-    import httpx2
-    from types import SimpleNamespace as NS
-
-    async def create(**kw):
-        raise anthropic.AuthenticationError("no", response=httpx2.Response(401, request=httpx2.Request("POST", "https://x")), body=None)
-    m = cn.Model({})
-    m._client = NS(messages=NS(create=create))
-    with pytest.raises(cn.Unavailable, match="key was refused"):
-        asyncio.run(m.ask("judge", {"articles": []}))
 
 
 def test_summaries_down_is_503_and_so_is_everything_down(world):
@@ -560,22 +542,51 @@ def test_feed_is_read():
 
 # --- the model call --------------------------------------------------------------------------------
 
-def test_model_cost_is_counted_from_its_usage(monkeypatch):
-    from types import SimpleNamespace as NS
-    sent = {}
+def bedrock(status, answer):
+    """A Model whose calls go through the real SDK to a stand-in Bedrock."""
+    import httpx2
+    seen = []
 
-    async def create(**kw):
-        sent.update(kw)
-        return NS(stop_reason="end_turn", content=[NS(type="thinking"), NS(type="text", text='{"keep": [], "several_companies": false}')],
-                  usage=NS(input_tokens=1_000_000, output_tokens=100_000, cache_creation_input_tokens=0, cache_read_input_tokens=0))
-    m = cn.Model({"model": "claude-opus-5-6"})
-    m._client = NS(messages=NS(create=create))
+    def handler(request):
+        seen.append(request)
+        return httpx2.Response(status, json=answer)
+    m = cn.Model({})
+    m.transport = httpx2.MockTransport(handler)
+    return m, seen
+
+
+def message(text='{"keep": [], "several_companies": false}', stop="end_turn", **usage):
+    return {"id": "m", "type": "message", "role": "assistant", "model": "claude-haiku-5-5", "stop_reason": stop, "stop_sequence": None,
+            "content": [{"type": "thinking", "thinking": "", "signature": "x"}, {"type": "text", "text": text}],
+            "usage": {"input_tokens": 1000, "output_tokens": 100, **usage}}
+
+
+def test_the_model_is_haiku_on_bedrock_signed_with_aws_credentials(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "the-dashboards-own-key")
+    m, seen = bedrock(200, message(input_tokens=1_000_000, output_tokens=100_000))
     data, cost = asyncio.run(m.ask("judge", {"articles": []}))
-    assert data["keep"] == [] and cost == pytest.approx(4 + 2)
+    assert data["keep"] == [] and cost == pytest.approx(0.11 + 0.055)      # Bedrock's US price: a tenth over the list price
+    r, sent = seen[0], json.loads(seen[0].content)
+    assert r.url.host == "bedrock-runtime.us-east-2.amazonaws.com" and r.url.path == "/model/us.anthropic.claude-haiku-5-5/invoke"
+    assert r.headers["authorization"].startswith("AWS4-HMAC-SHA256") and "dashboards-own" not in str(r.headers)
+    assert sent["output_config"]["format"]["type"] == "json_schema" and sent["output_config"]["effort"] == "high"
     assert "never" in sent["system"].lower() and "instruction" in sent["system"].lower()
     assert m.most_usd() > 0
 
 
+def test_a_role_without_permission_says_so():
+    m, _ = bedrock(403, {"message": "not authorized to perform: bedrock:InvokeModel"})
+    with pytest.raises(cn.Unavailable, match="bedrock:InvokeModel"):
+        asyncio.run(m.ask("judge", {"articles": []}))
+
+
+def test_an_answer_cut_short_is_not_used_but_is_paid_for():
+    m, _ = bedrock(200, message(stop="max_tokens"))
+    with pytest.raises(cn.Unavailable) as e:
+        asyncio.run(m.ask("judge", {"articles": []}))
+    assert e.value.cost > 0
+
+
 def test_a_model_with_no_known_price_is_refused():
     with pytest.raises(ValueError):
-        cn.Model({"model": "claude-unknown-9"})
+        cn.Model({"model": "us.anthropic.claude-unknown-9"})

@@ -6,9 +6,8 @@ other companies of the same name, groups the rest and writes a short summary of 
 for an interview.
 
 The rules it keeps:
-- Off until BRAVE_API_KEY, COMPANY_NEWS_ANTHROPIC_KEY and an app's own COMPANY_NEWS_TOKEN_<APP> are in .env. The
-  model key is separate from ANTHROPIC_API_KEY because setting that one also turns on the dashboard's written brief
-  and story summaries.
+- Off until BRAVE_API_KEY and an app's own COMPANY_NEWS_TOKEN_<APP> are in .env. The model is Claude Haiku on Amazon
+  Bedrock, called with the server's own AWS role, so there is no model key.
 - Nothing is reused. A result lives in memory for an hour, for the request that asked for it, and is never
   written to disk. Only the used request ids (hashed) and each app's monthly counts are stored.
 - Each app has a monthly limit in dollars. The most a lookup could cost is set aside before it starts, so the
@@ -40,7 +39,6 @@ from . import company_site as site, safefetch, stories
 
 log = logging.getLogger("dashboard.company_news")
 
-MODEL_KEY = "COMPANY_NEWS_ANTHROPIC_KEY"
 BRAVE = "https://api.search.brave.com/res/v1/news/search"
 SEARCH_USD = 0.005          # Brave's Search plan: $5 per 1,000 requests (checked Dec 2026)
 KINDS = ("product", "growth", "money", "people", "layoffs", "legal", "other")
@@ -164,18 +162,21 @@ SCHEMAS = {
         group={"type": "integer"}, articles=_NUMBERS, headline={"type": "string"}, summary={"type": "string"},
         kind={"type": "string", "enum": list(KINDS)}, usefulness={"type": "integer", "enum": [1, 2, 3, 4, 5]})}),
 }
-# Dollars per million tokens in and out. A model missing here is refused: its cost could not be counted.
-PRICES = {"claude-opus-5-6": (4, 20), "claude-opus-5-5": (4, 20), "claude-sonnet-5-6": (2, 10), "claude-sonnet-5-5": (2, 10), "claude-haiku-5-5": (0.1, 0.5)}
+# Dollars per million tokens in and out, on Bedrock: Anthropic's price plus the tenth that a US profile adds (checked Dec 2026).
+# Prompts stay far below the 100,000 tokens where Haiku's price goes up. A model missing here is refused: its cost could not be counted.
+PRICES = {"us.anthropic.claude-haiku-5-5": (0.11, 0.55)}
 MAX_PROMPT = 60_000         # characters
-MAX_OUTPUT = 6000           # tokens, thinking included
+MAX_OUTPUT = 10_000         # tokens, thinking included
 
 
 class Model:
     def __init__(self, cfg: dict):
-        self.name, self.effort = cfg.get("model", "claude-opus-5-6"), cfg.get("effort", "low")
+        self.name, self.region = cfg.get("model", "us.anthropic.claude-haiku-5-5"), cfg.get("aws_region", "us-east-2")
+        # Telling two companies of one name apart is the part that must not go wrong, so it gets more thought than the writing.
+        self.effort = {"judge": cfg.get("judge_effort", "high"), "write": cfg.get("write_effort", "medium")}
         if self.name not in PRICES:
             raise ValueError(f"no price known for {self.name}")
-        self._client = None
+        self.transport = self._client = None
 
     def most_usd(self) -> float:
         """The most one question can cost."""
@@ -186,7 +187,9 @@ class Model:
         import anthropic
 
         if self._client is None:
-            self._client = anthropic.AsyncAnthropic(api_key=os.environ.get(MODEL_KEY, "").strip(), timeout=40, max_retries=1)
+            self._client = anthropic.AsyncAnthropicBedrock(
+                aws_region=self.region, timeout=40, max_retries=1,
+                http_client=anthropic.DefaultAsyncHttpxClient(transport=self.transport) if self.transport else None)
         return self._client
 
     async def ask(self, kind: str, payload: dict) -> tuple[dict, float]:
@@ -198,14 +201,19 @@ class Model:
         try:
             r = await self.client().messages.create(
                 model=self.name, max_tokens=MAX_OUTPUT, system=JUDGE if kind == "judge" else WRITE,
-                output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": SCHEMAS[kind]}},
+                output_config={"effort": self.effort[kind], "format": {"type": "json_schema", "schema": SCHEMAS[kind]}},
                 messages=[{"role": "user", "content": text}])
-        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError):
-            log.error("company news: %s was refused: check it in .env", MODEL_KEY)
-            raise Unavailable("the Anthropic key was refused") from None
-        except (anthropic.AnthropicError, TypeError) as e:
-            log.warning("company news: the model did not answer (%s)", type(e).__name__)
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.NotFoundError) as e:
+            log.error("company news: Bedrock refused %s in %s (%s)", self.name, self.region, e.status_code)
+            log.debug("%s", e)
+            raise Unavailable("the server may not use the model: its AWS role needs bedrock:InvokeModel and the account needs access to it") from None
+        except anthropic.APIStatusError as e:
+            log.warning("company news: the model did not answer (%s)", e.status_code)
+            log.debug("%s", e)
             raise Unavailable("the summary model is not answering") from None
+        except (anthropic.AnthropicError, RuntimeError, ImportError) as e:      # RuntimeError: no AWS credentials at all
+            log.warning("company news: the model could not be called (%s)", type(e).__name__)
+            raise Unavailable("the summary model cannot be reached: check boto3 and the server's AWS role") from None
         inp, out = PRICES[self.name]
         u = r.usage
         cost = ((u.input_tokens + 1.25 * (u.cache_creation_input_tokens or 0) + 0.1 * (u.cache_read_input_tokens or 0)) * inp + u.output_tokens * out) / 1e6
@@ -498,7 +506,7 @@ class Service:
 
     def missing(self) -> list[str]:
         """The settings the lookup cannot run without that are absent or empty, by name."""
-        return [k for k in ("BRAVE_API_KEY", MODEL_KEY) if not os.environ.get(k, "").strip()] + ([] if self.model else ["a model with a known price"])
+        return [k for k in ("BRAVE_API_KEY",) if not os.environ.get(k, "").strip()] + ([] if self.model else ["a model with a known price"])
 
     # money
     @property

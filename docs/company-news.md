@@ -22,13 +22,29 @@ The first call answers `202` with `{"status": "working", "retry_after": 5}`; sen
 
 ## Turning it on
 
-1. In `/opt/daytrader/.env`: `BRAVE_API_KEY`, `COMPANY_NEWS_ANTHROPIC_KEY` (the lookup's own key; leave
-   `ANTHROPIC_API_KEY` alone, since filling it in also turns on the dashboard's written brief and story summaries), and one
+1. In `/opt/daytrader/.env`: `BRAVE_API_KEY`, and one
    `COMPANY_NEWS_TOKEN_<APP>` for each app, at least 24 characters. The app must hold the very same token. If the app
    already has one in its own secret store, as CeeVee does, copy that one straight to the server and do not make a new
    one. Never print it: pipe it from one place to the other, then check only its length and that a real call gets past 401.
 2. Give the app a `[company_news.apps.<app>]` table with `monthly_usd` in `config.toml`, and restart the service.
-3. Let this one path past the Google sign-in: `--skip-auth-route=POST=^/api/v1/company-news$` in oauth2-proxy.
+3. Install `requirements.txt` again (the Bedrock part of the Anthropic package is new) and give the server's AWS role the
+   permission below.
+4. Let this one path past the Google sign-in: `--skip-auth-route=POST=^/api/v1/company-news$` in oauth2-proxy.
+
+The model is Claude Haiku 5.5 on Amazon Bedrock, called with the server's AWS role, so no model key is stored. This is all the
+role needs. The second part works only through that one profile. `aws bedrock get-inference-profile
+--inference-profile-identifier us.anthropic.claude-haiku-5-5 --region us-east-2` lists the exact models the profile
+sends calls to; use those in place of the `us-*` line.
+
+```json
+{"Version": "2012-10-17", "Statement": [
+  {"Effect": "Allow", "Action": "bedrock:InvokeModel",
+   "Resource": "arn:aws:bedrock:us-east-2:<account>:inference-profile/us.anthropic.claude-haiku-5-5"},
+  {"Effect": "Allow", "Action": "bedrock:InvokeModel",
+   "Resource": "arn:aws:bedrock:us-*::foundation-model/anthropic.claude-haiku-5-5",
+   "Condition": {"StringEquals": {"bedrock:InferenceProfileArn":
+     "arn:aws:bedrock:us-east-2:<account>:inference-profile/us.anthropic.claude-haiku-5-5"}}}]}
+```
 
 Until step 1 is done the endpoint answers 503 and spends nothing. To turn it off, take the token out and restart.
 

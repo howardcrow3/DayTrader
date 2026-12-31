@@ -647,11 +647,13 @@ min_wallets = 3
 min_cash = 1000               # ignore buys under this many dollars
 keep_hours = 48
 
-# Company news lookup for other apps (docs/company-news.md). Off until BRAVE_API_KEY,
-# COMPANY_NEWS_ANTHROPIC_KEY and an app's own COMPANY_NEWS_TOKEN_<APP> are in .env.
+# Company news lookup for other apps (docs/company-news.md). Off until BRAVE_API_KEY
+# and an app's own COMPANY_NEWS_TOKEN_<APP> are in .env.
 [company_news]
-model = "claude-opus-5-6"      # must be listed in PRICES in dashboard/company_news.py, so its cost can be counted
-effort = "low"
+model = "us.anthropic.claude-haiku-5-5"   # on Amazon Bedrock; must be in PRICES in dashboard/company_news.py, so its cost can be counted
+aws_region = "us-east-2"
+judge_effort = "high"          # telling companies of the same name apart
+write_effort = "medium"
 at_a_time = 2
 stop_seconds = 90
 

@@ -2,14 +2,15 @@
 
     python -m scripts.try_company_news --env /opt/daytrader/.env --out trial.md [--only toast,ramp]
 
-Needs BRAVE_API_KEY and COMPANY_NEWS_ANTHROPIC_KEY. Costs real money: at most $0.45 an employer, usually far less, and it stops
-at $12. It keeps its own counts in memory, so it uses none of an app's monthly limit and needs no app token.
+Needs BRAVE_API_KEY, the packages in requirements.txt, and an AWS role that may call the model on Bedrock. Costs real
+money: about 1 cent an employer, at most 3, and it stops at $2. It keeps its own counts in memory, so it uses none of an app's monthly limit and needs no app token.
 Read every story afterwards: one about the wrong company is a failure, however good the rest are.
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import re
 import time
 import uuid
@@ -36,15 +37,14 @@ async def main() -> None:
     p.add_argument("--env", type=Path)
     p.add_argument("--out", type=Path, default=Path("company-news-trial.md"))
     p.add_argument("--only", default="", help="comma-separated words from the names")
-    p.add_argument("--model", help="try another model from PRICES")
     p.add_argument("--at-a-time", type=int, default=4)
     a = p.parse_args()
     load_env(a.env)
+    logging.basicConfig(format="%(message)s")
+    logging.getLogger("dashboard.company_news").setLevel(logging.DEBUG)     # these employers are no secret
     only = [w.strip().lower() for w in a.only.split(",") if w.strip()]
     chosen = [e for e in EMPLOYERS if not only or any(w in e[0].lower() for w in only)]
-    cfg = {**load_config().get("company_news", {}), "apps": {"trial": {"monthly_usd": 12}}, "at_a_time": a.at_a_time}
-    if a.model:
-        cfg["model"] = a.model
+    cfg = {**load_config().get("company_news", {}), "apps": {"trial": {"monthly_usd": 2}}, "at_a_time": a.at_a_time}
     service = company_news.Service(Store(":memory:"), cfg)
     if missing := service.missing():
         raise SystemExit(f"Nothing was tried. Missing or empty in {a.env or '.env'}: {', '.join(missing)}")
