@@ -4,6 +4,7 @@ Layout in the store (and in S3):
   universe/assets.parquet               Alpaca assets, active and inactive
   bars/alpaca/<year>/p<nnnn>.parquet    adjusted daily bars, 1,000 symbols a part
   bars/alpaca/<year>/u<yyyymmdd>.parquet recent days added by `update`
+  bars/alpaca/<year>/u<yyyymmdd>h<nn>.parquet full history re-read after a split (refresh_history)
   bars/alpaca/<year>/_done.json         the year's parts are complete
   bars/dolthub/fill.parquet             unadjusted bars for symbols Alpaca lacks
   events/insider_buys/<y>q<q>.parquet   SEC Form 4 open-market purchases
@@ -119,6 +120,71 @@ def update_recent(store: Store, client: alpaca_bars.Client, days: int = 10, toda
     for year, part in fresh.groupby(fresh["date"].str[:4]):
         write_part(store, int(year), f"u{today:%Y%m%d}", part, root)
     return len(fresh)
+
+
+RESTATED = 1.02        # stored and new price for one day differ by more than 2%: the vendor re-adjusted
+
+
+def restated_symbols(store: Store, years: list[int]) -> list[str]:
+    """Symbols whose stored files disagree about the same day's close.
+
+    Adjusted prices are rewritten back to the first day after every split (and large dividend),
+    but `update_recent` only re-reads the last days. The daily files overlap by about a week, so
+    a split shows up as two prices for one day, and everything stored earlier is on the old scale.
+    A refresh file (u<date>h<nn>) covers a symbol's whole history, so it clears what came before it.
+    """
+    stale: set[str] = set()
+    for year in years:
+        days = pd.bdate_range(f"{year}-01-01", f"{year}-12-31")
+        col: dict[str, int] = {}
+        eff = np.full((len(days), 0), np.nan, dtype=np.float32)  # close by day and symbol, as the files so far give it
+        off = np.zeros(0, dtype=bool)                            # symbols found on two scales
+        for key in sorted(bar_keys(store, year)):
+            df = _read_part(store, key, ["date", "symbol", "close"], None, dates=True)
+            if df is None or not len(df):
+                continue
+            cats = [str(c) for c in df["symbol"].cat.categories]
+            for c in cats:
+                col.setdefault(c, len(col))
+            grow = len(col) - eff.shape[1]
+            if grow:
+                eff = np.hstack([eff, np.full((len(days), grow), np.nan, dtype=np.float32)])
+                off = np.concatenate([off, np.zeros(grow, dtype=bool)])
+            di = days.get_indexer(pd.DatetimeIndex(df["date"]))
+            si = np.array([col[c] for c in cats])[df["symbol"].cat.codes.to_numpy()]
+            ok = di >= 0
+            di, si, new = di[ok], si[ok], df["close"].to_numpy(dtype=np.float32)[ok]
+            if "h" in key.rsplit("/", 1)[-1].removesuffix(".parquet"):
+                off[si] = False
+            else:
+                old = eff[di, si]
+                both = (old > 0) & (new > 0)
+                moved = np.abs(np.log(new[both] / old[both])) > np.log(RESTATED)
+                off[si[both][moved]] = True
+            eff[di, si] = new
+        stale |= {c for c, j in col.items() if off[j]}
+    return sorted(stale)
+
+
+def refresh_history(store: Store, client: alpaca_bars.Client, start: str, today: dt.date | None = None,
+                    chunk: int = 50) -> list[str]:
+    """Re-reads the whole history of every restated symbol, so all its prices are on one scale.
+
+    What to refresh is worked out from the stored files, so a run that is cut off is picked up by
+    the next one. Years are written oldest first: the disagreement goes away only once all are in.
+    """
+    today = today or dt.date.today()
+    stale = restated_symbols(store, [today.year - 1, today.year])
+    stem = f"u{today:%Y%m%d}h"   # sorts after that day's update file and before the next day's
+    used = [k.rsplit("/", 1)[-1] for y in stored_years(store) for k in bar_keys(store, y)]
+    n = sum(1 for _ in {u for u in used if u.startswith(stem)})
+    for i in range(0, len(stale), chunk):
+        df = client.bars(stale[i:i + chunk], start, (today - dt.timedelta(days=1)).isoformat())
+        for year, part in df.groupby(df["date"].str[:4]):
+            write_part(store, int(year), f"{stem}{n:02d}", part)
+        n += 1
+        log.info("refreshed %d of %d symbols whose adjusted history changed", min(i + chunk, len(stale)), len(stale))
+    return stale
 
 
 def _read_part(store: Store, key: str, columns: list[str] | None, wanted: list[str] | None,
@@ -347,6 +413,33 @@ def update_insider_events(store: Store, user_agent: str, start_year: int, min_va
     return added
 
 
+JUMP = 10.0            # a close 10 times the previous day's (+900%) is taken as a wrong price
+JUMP_BACK_DAYS = 20    # trading days before the jump in which the false fall that set it up is looked for
+JUMP_AFTER_DAYS = 20   # trading days after it that are not trusted either
+
+
+def untrusted_prices(close: np.ndarray, block: int = 500) -> np.ndarray:
+    """True where a price should not be used: the stretch around an impossible one-day jump.
+
+    A jump is a close at least JUMP times the previous day's. If the price had fallen to 1/JUMP or
+    less in the JUMP_BACK_DAYS before, the stretch starts at that fall (it was false too: the price
+    came back). It ends JUMP_AFTER_DAYS after the jump. A crash that never comes back, such as a
+    failed bank's last days, is real and stays.
+    """
+    out = np.zeros(close.shape, dtype=bool)
+    n = len(close)
+    for j0 in range(0, close.shape[1], block):
+        c = close[:, j0:j0 + block]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = c[1:] / c[:-1]          # ratio[i] is the move into day i + 1
+        for j in np.nonzero((ratio >= JUMP).any(axis=0))[0]:
+            falls = np.nonzero(ratio[:, j] <= 1 / JUMP)[0] + 1
+            for d in np.nonzero(ratio[:, j] >= JUMP)[0] + 1:
+                before = falls[(falls < d) & (falls >= d - JUMP_BACK_DAYS)]
+                out[before[0] if len(before) else d:min(n, d + JUMP_AFTER_DAYS + 1), j0 + j] = True
+    return out
+
+
 def load_panel(store: Store, symbols: list[str] | None, start: str, end: str | None = None,
                fields: tuple[str, ...] = ("close", "open")) -> dict[str, pd.DataFrame]:
     """Panels (date x symbol) of the given fields, float32, streamed a part at a time.
@@ -355,6 +448,7 @@ def load_panel(store: Store, symbols: list[str] | None, start: str, end: str | N
     stored part, filtered by symbol inside pyarrow, is written straight into
     them and dropped, so peak memory is the panels plus one part. Later parts
     win, as in read_bars. The delisted fill only covers symbols Alpaca lacks.
+    Prices around an impossible jump come back empty (untrusted_prices).
     """
     end = end or dt.date.today().isoformat()
     lo, hi = pd.Timestamp(start), pd.Timestamp(end)
@@ -391,10 +485,20 @@ def load_panel(store: Store, symbols: list[str] | None, start: str, end: str | N
     rows = ~np.isnan(arrays[fields[0]]).all(axis=1)
     keep = ~np.isnan(arrays[fields[0]]).all(axis=0)  # symbols with no bars in the window drop out
     out = {}
-    for f in fields:
+    bad = None
+    # close first: the other fields are blanked on the days its jumps rule out
+    for f in sorted(fields, key=lambda f: f != "close"):
         arr = arrays.pop(f)
         if not rows.all() or not keep.all():
             arr = arr[np.ix_(rows, keep)]
+        if f == "close":
+            bad = untrusted_prices(arr)
+            for j in np.nonzero(bad.any(axis=0))[0]:
+                on = days[rows][bad[:, j]]
+                log.warning("prices of %s not used from %s to %s (%d days): impossible jump",
+                            [n for n, k in zip(names, keep) if k][j], on[0].date(), on[-1].date(), len(on))
+        if bad is not None:
+            arr[bad] = np.nan
         out[f] = pd.DataFrame(arr, index=days[rows], columns=[n for n, k in zip(names, keep) if k], copy=False)
         del arr
     return out
